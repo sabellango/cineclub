@@ -1,13 +1,14 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'clubs_page.dart';
 import 'config.dart';
 import 'login_page.dart';
+import 'tema.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await Supabase.initialize(url: supabaseUrl, anonKey: supabaseKey);
+  await Supabase.initialize(url: supabaseUrl, publishableKey: supabaseKey);
   runApp(const CineclubApp());
 }
 
@@ -19,7 +20,9 @@ class CineclubApp extends StatelessWidget {
     return MaterialApp(
       title: 'Cineclub',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(colorSchemeSeed: Colors.deepPurple, useMaterial3: true),
+      theme: Tema.claro(),
+      darkTheme: Tema.oscuro(),
+      themeMode: ThemeMode.system,
       home: const AuthGate(),
     );
   }
