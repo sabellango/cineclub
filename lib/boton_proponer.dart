@@ -1,12 +1,16 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'cambio_propuesta.dart';
 import 'ciclo_service.dart';
 import 'club_service.dart';
 import 'componentes.dart';
 import 'tema.dart';
 
 /// Botón "Proponer al club" para la ficha de la película.
-/// Abre una hoja inferior donde se puede añadir el motivo.
+/// Abre una hoja inferior donde se elige el ciclo y se puede añadir el motivo.
+/// Al proponer, el socio se apunta solo al ciclo.
+/// Si viene [cambio], en lugar de crear una propuesta nueva sustituye la
+/// película de esa propuesta propia.
 class BotonProponer extends StatelessWidget {
   const BotonProponer({
     super.key,
@@ -20,6 +24,7 @@ class BotonProponer extends StatelessWidget {
     this.duracionMin,
     this.generos,
     this.alProponer,
+    this.cambio,
   });
 
   final String clubId;
@@ -32,8 +37,11 @@ class BotonProponer extends StatelessWidget {
   final int? duracionMin;
   final List<String>? generos;
 
-  /// Se llama cuando la propuesta se ha guardado.
+  /// Se llama cuando la propuesta se ha guardado (o cambiado).
   final VoidCallback? alProponer;
+
+  /// Propuesta propia que se va a sustituir (null = proponer una nueva).
+  final CambioPropuesta? cambio;
 
   Future<void> _abrir(BuildContext context) async {
     final mensajero = ScaffoldMessenger.of(context);
@@ -45,7 +53,11 @@ class BotonProponer extends StatelessWidget {
     );
     if (ok == true) {
       mensajero.showSnackBar(
-        const SnackBar(content: Text('Propuesta enviada al club')),
+        SnackBar(
+          content: Text(
+            cambio == null ? 'Propuesta enviada al club' : 'Propuesta cambiada',
+          ),
+        ),
       );
       alProponer?.call();
     }
@@ -57,8 +69,14 @@ class BotonProponer extends StatelessWidget {
       width: double.infinity,
       child: FilledButton.icon(
         onPressed: () => _abrir(context),
-        icon: const Icon(Icons.playlist_add),
-        label: const Text('Proponer al club'),
+        icon: Icon(cambio == null ? Icons.playlist_add : Icons.swap_horiz),
+        label: Text(
+          cambio == null
+              ? 'Proponer al club'
+              : 'Cambiar «${cambio!.titulo}» por esta',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
       ),
     );
   }
@@ -78,23 +96,27 @@ class _HojaProponerState extends State<_HojaProponer> {
   bool _enviando = false;
   String? _error;
 
-  /// Ciclos abiertos en los que participo (null mientras cargan).
+  /// Ciclos abiertos del club (null mientras cargan).
   List<Map<String, dynamic>>? _ciclos;
   String? _cicloSel;
 
   @override
   void initState() {
     super.initState();
-    _cargarCiclos();
+    if (widget.boton.cambio == null) _cargarCiclos();
   }
 
   Future<void> _cargarCiclos() async {
     try {
-      final c = await CicloService.ciclosActivosMios(widget.boton.clubId);
+      final c = await CicloService.ciclosAbiertos(widget.boton.clubId);
       if (!mounted) return;
       setState(() {
         _ciclos = c;
-        _cicloSel = c.isEmpty ? null : c.first['id'] as String;
+        // Por defecto, el primero en el que ya estoy apuntado (si lo hay).
+        final mios = c.where(CicloService.participo).toList();
+        _cicloSel = c.isEmpty
+            ? null
+            : (mios.isNotEmpty ? mios.first['id'] : c.first['id']) as String;
       });
     } catch (e) {
       if (!mounted) return;
@@ -113,26 +135,42 @@ class _HojaProponerState extends State<_HojaProponer> {
 
   Future<void> _enviar() async {
     final b = widget.boton;
-    final ciclo = _cicloSel;
+    final cambio = b.cambio;
+    final ciclo = cambio?.cicloId ?? _cicloSel;
     if (ciclo == null) return;
     setState(() {
       _enviando = true;
       _error = null;
     });
     try {
-      await ClubService.proponerPelicula(
-        clubId: b.clubId,
-        cicloId: ciclo,
-        tmdbId: b.tmdbId,
-        titulo: b.titulo,
-        tituloOriginal: b.tituloOriginal,
-        anio: b.anio,
-        posterPath: b.posterPath,
-        sinopsis: b.sinopsis,
-        duracionMin: b.duracionMin,
-        generos: b.generos,
-        motivo: _motivo.text,
-      );
+      if (cambio != null) {
+        await ClubService.cambiarPropuesta(
+          clubPeliculaId: cambio.clubPeliculaId,
+          tmdbId: b.tmdbId,
+          titulo: b.titulo,
+          tituloOriginal: b.tituloOriginal,
+          anio: b.anio,
+          posterPath: b.posterPath,
+          sinopsis: b.sinopsis,
+          duracionMin: b.duracionMin,
+          generos: b.generos,
+          motivo: _motivo.text,
+        );
+      } else {
+        await ClubService.proponerPelicula(
+          clubId: b.clubId,
+          cicloId: ciclo,
+          tmdbId: b.tmdbId,
+          titulo: b.titulo,
+          tituloOriginal: b.tituloOriginal,
+          anio: b.anio,
+          posterPath: b.posterPath,
+          sinopsis: b.sinopsis,
+          duracionMin: b.duracionMin,
+          generos: b.generos,
+          motivo: _motivo.text,
+        );
+      }
       if (mounted) Navigator.pop(context, true);
     } catch (e) {
       if (!mounted) return;
@@ -156,8 +194,8 @@ class _HojaProponerState extends State<_HojaProponer> {
     if (ciclos.isEmpty) {
       return [
         Text(
-          'No participas en ningún ciclo abierto. Crea uno en la pestaña '
-          'Ciclos o pide que te añadan a uno.',
+          'No hay ningún ciclo abierto. Crea uno en la pestaña Ciclos y '
+          'propón aquí tu película.',
           style: t.bodyMedium?.copyWith(color: context.apagado),
         ),
         const SizedBox(height: 12),
@@ -169,8 +207,12 @@ class _HojaProponerState extends State<_HojaProponer> {
           children: [
             Icon(Icons.autorenew, size: 18, color: context.laton),
             const SizedBox(width: 8),
-            Text('Para el ciclo ${ciclos.first['numero']}',
-                style: t.titleSmall),
+            Expanded(
+              child: Text(
+                'Para ${CicloService.titulo(ciclos.first)}',
+                style: t.titleSmall,
+              ),
+            ),
           ],
         ),
         const SizedBox(height: 12),
@@ -189,9 +231,11 @@ class _HojaProponerState extends State<_HojaProponer> {
                 : Icons.radio_button_unchecked,
             color: _cicloSel == c['id'] ? context.laton : context.apagado,
           ),
-          title: Text('Ciclo ${c['numero']}'),
+          title: Text(CicloService.titulo(c)),
           subtitle: Text(
-            c['estado'] == 'propuestas' ? 'Recogiendo propuestas' : 'En marcha',
+            CicloService.participo(c)
+                ? '${CicloService.participantes(c).length} apuntados · estás dentro'
+                : '${CicloService.participantes(c).length} apuntados · te apuntarás al proponer',
           ),
           onTap: () => setState(() => _cicloSel = c['id'] as String),
         ),
@@ -220,7 +264,10 @@ class _HojaProponerState extends State<_HojaProponer> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('Proponer al club', style: t.labelMedium),
+                    Text(
+                      b.cambio == null ? 'Proponer al club' : 'Cambiar propuesta',
+                      style: t.labelMedium,
+                    ),
                     const SizedBox(height: 4),
                     Text(
                       b.anio == null ? b.titulo : '${b.titulo} (${b.anio})',
@@ -234,9 +281,20 @@ class _HojaProponerState extends State<_HojaProponer> {
             ],
           ),
           const SizedBox(height: 18),
-          ..._selectorCiclo(t),
+          if (b.cambio != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Text(
+                'Sustituirá a «${b.cambio!.titulo}». Si tenía votos, se borran '
+                'y quienes los dieron los recuperan para repartirlos de nuevo.',
+                style: t.bodyMedium,
+              ),
+            )
+          else
+            ..._selectorCiclo(t),
           TextField(
             controller: _motivo,
+            minLines: 3,
             maxLines: 3,
             maxLength: 200,
             textCapitalization: TextCapitalization.sentences,
@@ -255,18 +313,21 @@ class _HojaProponerState extends State<_HojaProponer> {
           ],
           const SizedBox(height: 16),
           FilledButton(
-            onPressed: (_enviando || _cicloSel == null) ? null : _enviar,
+            onPressed: (_enviando || (b.cambio == null && _cicloSel == null))
+                ? null
+                : _enviar,
             child: _enviando
                 ? const SizedBox(
                     width: 20,
                     height: 20,
                     child: CircularProgressIndicator(strokeWidth: 2),
                   )
-                : const Text('Proponer'),
+                : Text(b.cambio == null ? 'Proponer' : 'Cambiar propuesta'),
           ),
           const SizedBox(height: 8),
           Text(
-            'Cada participante propone una película por ciclo.',
+            'Cada socio propone una película por ciclo. Al proponer te '
+            'apuntas al ciclo.',
             style: t.bodySmall,
             textAlign: TextAlign.center,
           ),

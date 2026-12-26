@@ -1,13 +1,15 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'ciclo_detalle_page.dart';
+import 'ciclo_resumen.dart';
 import 'ciclo_service.dart';
 import 'componentes.dart';
+import 'pelicula_enlace.dart';
 import 'tema.dart';
 
-/// Todos los ciclos del club: los que están en marcha (puede haber varios a
-/// la vez) y los ya completados. Desde aquí se crea uno nuevo eligiendo
-/// quién participa.
+/// Todos los ciclos del club: los abiertos (puede haber varios a la vez,
+/// cualquier socio se apunta y propone) y los ya completados. Desde aquí se
+/// crea uno nuevo.
 class CicloPage extends StatefulWidget {
   final String clubId;
 
@@ -25,6 +27,7 @@ class _CicloPageState extends State<CicloPage> implements Recargable {
   String? _error;
   List<Map<String, dynamic>> _ciclos = [];
   Map<String, List<Map<String, dynamic>>> _films = {};
+  ResumenCiclos _resumen = const ResumenCiclos({});
 
   @override
   void initState() {
@@ -48,6 +51,15 @@ class _CicloPageState extends State<CicloPage> implements Recargable {
         _error = null;
         _cargando = false;
       });
+
+      // Notas de los ciclos completados (no bloquea la lista).
+      final cerradas = <Map<String, dynamic>>[
+        for (final c in ciclos.where((c) => c['estado'] == 'cerrado'))
+          ...(films['${c['id']}'] ?? const <Map<String, dynamic>>[]),
+      ];
+      final resumen = await ResumenService.cargar(widget.clubId, cerradas);
+      if (!mounted) return;
+      setState(() => _resumen = resumen);
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -71,16 +83,64 @@ class _CicloPageState extends State<CicloPage> implements Recargable {
     if (mounted) recargar();
   }
 
+  /// Crea un ciclo abierto. Solo se pide, si se quiere, un nombre: el resto
+  /// de socios se apunta cuando quiera.
   Future<void> _nuevo() async {
-    final id = await showModalBottomSheet<String>(
+    final ctrl = TextEditingController();
+    final nombre = await showDialog<String>(
       context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (_) => _HojaNuevoCiclo(clubId: widget.clubId),
+      builder: (ctx) => AlertDialog(
+        title: const Text('Nuevo ciclo'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Quien quiera se apunta y propone su película. Puedes ponerle '
+              'nombre ahora o más tarde.',
+              style: Theme.of(ctx).textTheme.bodyMedium,
+            ),
+            const SizedBox(height: 14),
+            TextField(
+              controller: ctrl,
+              autofocus: true,
+              maxLength: 40,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: const InputDecoration(labelText: 'Nombre (opcional)'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, ctrl.text),
+            child: const Text('Crear ciclo'),
+          ),
+        ],
+      ),
     );
-    if (id == null || !mounted) return;
-    await recargar();
-    if (mounted) _abrir(id);
+    if (nombre == null || !mounted) return;
+    try {
+      final id = await CicloService.crearCiclo(widget.clubId);
+      if (nombre.trim().isNotEmpty) {
+        try {
+          await CicloService.renombrar(id, nombre);
+        } catch (_) {
+          // El ciclo ya existe; el nombre se puede poner después.
+        }
+      }
+      if (!mounted) return;
+      await recargar();
+      if (mounted) _abrir(id);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(CicloService.mensaje(e))),
+      );
+    }
   }
 
   @override
@@ -101,6 +161,23 @@ class _CicloPageState extends State<CicloPage> implements Recargable {
     );
   }
 
+  Widget _titulo(TextTheme t, String texto, int n) {
+    return Row(
+      children: [
+        Text(texto, style: t.titleLarge),
+        const SizedBox(width: 10),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 2),
+          decoration: BoxDecoration(
+            color: Theme.of(context).colorScheme.surfaceContainerHigh,
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Text('$n', style: t.labelMedium),
+        ),
+      ],
+    );
+  }
+
   Widget _cuerpo() {
     if (_cargando) return const Center(child: CircularProgressIndicator());
     if (_error != null) {
@@ -111,9 +188,9 @@ class _CicloPageState extends State<CicloPage> implements Recargable {
       return Vacio(
         icono: Icons.theaters_outlined,
         titulo: 'Todavía no hay ningún ciclo',
-        texto: 'Un ciclo agrupa las películas que proponen sus participantes. '
-            'Se votan una a una hasta verlas todas. Puede haber varios a la '
-            'vez, cada uno con su gente.',
+        texto: 'Un ciclo agrupa las películas que proponéis. Quien quiera se '
+            'apunta y propone la suya; cuando quedéis, votáis cuál ver. '
+            'Se cierra solo al verlas todas.',
         accion: FilledButton.icon(
           icon: const Icon(Icons.add),
           label: const Text('Crear el primer ciclo'),
@@ -125,13 +202,35 @@ class _CicloPageState extends State<CicloPage> implements Recargable {
     final activos = _ciclos.where((c) => c['estado'] != 'cerrado').toList();
     final cerrados = _ciclos.where((c) => c['estado'] == 'cerrado').toList();
 
+    // Cifras globales de los ciclos completados.
+    var vistasTotal = 0;
+    var suma = 0;
+    var notas = 0;
+    for (final c in cerrados) {
+      final d = DatosCiclo.de(
+        _films['${c['id']}'] ?? const <Map<String, dynamic>>[],
+        _resumen,
+      );
+      vistasTotal += d.vistas.length;
+      suma += d.sumaNotas;
+      notas += d.numNotas;
+    }
+
     return RefreshIndicator(
       onRefresh: recargar,
       child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
         children: [
-          Text('En marcha', style: t.titleLarge),
-          const SizedBox(height: 10),
+          if (cerrados.isNotEmpty) ...[
+            _EstadisticasClub(
+              completados: cerrados.length,
+              vistas: vistasTotal,
+              media: notas == 0 ? null : suma / notas,
+            ),
+            const SizedBox(height: 22),
+          ],
+          _titulo(t, 'Abiertos', activos.length),
+          const SizedBox(height: 12),
           if (activos.isEmpty)
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
@@ -152,19 +251,22 @@ class _CicloPageState extends State<CicloPage> implements Recargable {
               ),
             ),
           for (final c in activos)
-            _TarjetaCiclo(
+            _TarjetaActiva(
+              clubId: widget.clubId,
               ciclo: c,
               films: _films['${c['id']}'] ?? const [],
               alTocar: () => _abrir(c['id'] as String),
             ),
           if (cerrados.isNotEmpty) ...[
-            const SizedBox(height: 22),
-            Text('Completados', style: t.titleLarge),
-            const SizedBox(height: 10),
+            const SizedBox(height: 24),
+            _titulo(t, 'Completados', cerrados.length),
+            const SizedBox(height: 12),
             for (final c in cerrados)
-              _TarjetaCiclo(
+              _TarjetaCompletada(
+                clubId: widget.clubId,
                 ciclo: c,
                 films: _films['${c['id']}'] ?? const [],
+                resumen: _resumen,
                 alTocar: () => _abrir(c['id'] as String),
               ),
           ],
@@ -175,15 +277,67 @@ class _CicloPageState extends State<CicloPage> implements Recargable {
 }
 
 // ---------------------------------------------------------------------------
-// Tarjeta de un ciclo
+// Cifras del club
 // ---------------------------------------------------------------------------
 
-class _TarjetaCiclo extends StatelessWidget {
+class _EstadisticasClub extends StatelessWidget {
+  final int completados;
+  final int vistas;
+  final double? media;
+
+  const _EstadisticasClub({
+    required this.completados,
+    required this.vistas,
+    required this.media,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    Widget cifra(String valor, String etiqueta) => Expanded(
+          child: Column(
+            children: [
+              Text(valor, style: Tema.maquina(size: 28, color: context.laton)),
+              const SizedBox(height: 2),
+              Text(etiqueta, style: t.bodySmall, textAlign: TextAlign.center),
+            ],
+          ),
+        );
+    Widget separador() =>
+        Container(width: 1, height: 38, color: context.linea);
+
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 16),
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: context.linea),
+      ),
+      child: Row(
+        children: [
+          cifra('$completados', completados == 1 ? 'Ciclo completado' : 'Ciclos completados'),
+          separador(),
+          cifra('$vistas', 'Películas vistas'),
+          separador(),
+          cifra(media == null ? '—' : formatoNota(media!), 'Nota media'),
+        ],
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Tarjeta de un ciclo abierto (estilo entrada de cine)
+// ---------------------------------------------------------------------------
+
+class _TarjetaActiva extends StatelessWidget {
+  final String clubId;
   final Map<String, dynamic> ciclo;
   final List<Map<String, dynamic>> films;
   final VoidCallback alTocar;
 
-  const _TarjetaCiclo({
+  const _TarjetaActiva({
+    required this.clubId,
     required this.ciclo,
     required this.films,
     required this.alTocar,
@@ -192,119 +346,340 @@ class _TarjetaCiclo extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
-    final estado = '${ciclo['estado']}';
+    final esq = Theme.of(context).colorScheme;
     final ps = CicloService.participantes(ciclo);
     final participo = CicloService.participo(ciclo);
     final org = (ciclo['profiles'] as Map?)?['nombre'];
     final vistas = films.where((f) => f['estado'] == 'vista').length;
-    final texto = switch (estado) {
-      'propuestas' => 'Recogiendo propuestas',
-      'en_curso' => 'En marcha',
-      _ => 'Completado',
-    };
-    final minis = films.take(6).toList();
+    // Si ya hay una película elegida pendiente de ver, se avisa en la etiqueta.
+    final hayElegida = films.any((f) => f['estado'] == 'oficial');
+    final minis = films.take(5).toList();
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: Material(
+        color: esq.surfaceContainerLow,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: BorderSide(color: context.linea),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: alTocar,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            CicloService.titulo(ciclo),
+                            style: t.headlineSmall,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 9,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: hayElegida ? esq.secondaryContainer : null,
+                            borderRadius: BorderRadius.circular(4),
+                            border: Border.all(color: context.laton),
+                          ),
+                          child: Text(
+                            hayElegida ? 'Toca ver' : 'Abierto',
+                            style: t.labelSmall?.copyWith(
+                              color: hayElegida
+                                  ? esq.onSecondaryContainer
+                                  : context.laton,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (org != null) ...[
+                      const SizedBox(height: 2),
+                      Text('Lo abrió $org', style: t.bodySmall),
+                    ],
+                    const SizedBox(height: 14),
+                    if (minis.isEmpty)
+                      Container(
+                        height: 64,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: context.linea),
+                        ),
+                        child: Text(
+                          'Aún sin propuestas',
+                          style: t.bodySmall,
+                        ),
+                      )
+                    else
+                      SizedBox(
+                        height: 78,
+                        child: ListView.separated(
+                          scrollDirection: Axis.horizontal,
+                          physics: const NeverScrollableScrollPhysics(),
+                          itemCount: minis.length,
+                          separatorBuilder: (_, _) => const SizedBox(width: 8),
+                          itemBuilder: (_, i) => SizedBox(
+                            width: 52,
+                            child: PeliLink(
+                              tmdbId: (minis[i]['tmdb_id'] as num).toInt(),
+                              clubId: clubId,
+                              child: Opacity(
+                                opacity:
+                                    minis[i]['estado'] == 'vista' ? 0.55 : 1,
+                                child: Poster(ruta: posterDe(minis[i])),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              // Perforación de la entrada
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: SizedBox(
+                  height: 2,
+                  width: double.infinity,
+                  child: CustomPaint(painter: Perforacion(context.linea)),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        _Avatares(nombres: [for (final p in ps) p.nombre]),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            participo
+                                ? '${ps.length} apuntados · estás dentro'
+                                : '${ps.length} apuntados · apúntate',
+                            style: t.bodySmall,
+                          ),
+                        ),
+                        if (films.isNotEmpty)
+                          Text(
+                            '$vistas/${films.length}',
+                            style: Tema.maquina(size: 18, color: context.laton),
+                          ),
+                      ],
+                    ),
+                    if (films.isNotEmpty) ...[
+                      const SizedBox(height: 10),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(3),
+                        child: LinearProgressIndicator(
+                          value: vistas / films.length,
+                          minHeight: 5,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Tarjeta de un ciclo completado (archivo con collage de pósters y nota)
+// ---------------------------------------------------------------------------
+
+class _TarjetaCompletada extends StatelessWidget {
+  final String clubId;
+  final Map<String, dynamic> ciclo;
+  final List<Map<String, dynamic>> films;
+  final ResumenCiclos resumen;
+  final VoidCallback alTocar;
+
+  const _TarjetaCompletada({
+    required this.clubId,
+    required this.ciclo,
+    required this.films,
+    required this.resumen,
+    required this.alTocar,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    final ps = CicloService.participantes(ciclo);
+    final d = DatosCiclo.de(films, resumen);
+    final media = d.media;
+    final fav = d.favorita;
+    final n = d.vistas.length;
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: Material(
         color: Theme.of(context).colorScheme.surfaceContainerLow,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(14),
           side: BorderSide(color: context.linea),
         ),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: alTocar,
           child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            padding: const EdgeInsets.all(14),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                Row(
-                  children: [
-                    Text('Ciclo ${ciclo['numero']}', style: t.headlineSmall),
-                    const Spacer(),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 3,
+                _Collage(films: d.vistas),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              CicloService.titulo(ciclo),
+                              style: t.headlineSmall,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          Icon(Icons.chevron_right, color: context.apagado),
+                        ],
                       ),
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(4),
-                        border: Border.all(
-                          color: estado == 'cerrado'
-                              ? context.linea
-                              : context.laton,
+                      const SizedBox(height: 4),
+                      Row(
+                        children: [
+                          if (media != null) ...[
+                            Icon(Icons.star, size: 16, color: context.laton),
+                            const SizedBox(width: 3),
+                            Text(
+                              formatoNota(media),
+                              style: t.titleSmall?.copyWith(color: context.laton),
+                            ),
+                            Text('  ·  ', style: t.bodySmall),
+                          ],
+                          Text(
+                            n == 1 ? '1 película' : '$n películas',
+                            style: t.bodySmall,
+                          ),
+                        ],
+                      ),
+                      if (fav != null) ...[
+                        const SizedBox(height: 6),
+                        Row(
+                          children: [
+                            Text('Favorita: ', style: t.bodySmall),
+                            Flexible(
+                              child: TituloPeli(
+                                titulo: tituloDe(fav),
+                                tmdbId: (fav['tmdb_id'] as num).toInt(),
+                                clubId: clubId,
+                                style: t.bodySmall,
+                                maxLines: 1,
+                              ),
+                            ),
+                          ],
                         ),
-                      ),
-                      child: Text(
-                        texto,
-                        style: t.labelSmall?.copyWith(
-                          color: estado == 'cerrado'
-                              ? context.apagado
-                              : context.laton,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                  ],
+                      ],
+                      const SizedBox(height: 10),
+                      _Avatares(nombres: [for (final p in ps) p.nombre]),
+                    ],
+                  ),
                 ),
-                if (org != null) ...[
-                  const SizedBox(height: 2),
-                  Text('Organiza $org', style: t.bodySmall),
-                ],
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    _Avatares(nombres: [for (final p in ps) p.nombre]),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        participo
-                            ? '${ps.length} participantes · participas'
-                            : '${ps.length} participantes · no participas',
-                        style: t.bodySmall,
-                      ),
-                    ),
-                  ],
-                ),
-                if (minis.isNotEmpty) ...[
-                  const SizedBox(height: 14),
-                  SizedBox(
-                    height: 66,
-                    child: ListView.separated(
-                      scrollDirection: Axis.horizontal,
-                      physics: const NeverScrollableScrollPhysics(),
-                      itemCount: minis.length,
-                      separatorBuilder: (_, _) => const SizedBox(width: 6),
-                      itemBuilder: (_, i) => SizedBox(
-                        width: 44,
-                        child: Poster(ruta: posterDe(minis[i])),
-                      ),
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 12),
-                if (films.isEmpty)
-                  Text(
-                    'Aún sin propuestas',
-                    style: t.bodySmall?.copyWith(color: context.apagado),
-                  )
-                else ...[
-                  Text(
-                    'Vistas $vistas de ${films.length}',
-                    style: t.bodySmall,
-                  ),
-                  const SizedBox(height: 6),
-                  LinearProgressIndicator(
-                    value: vistas / films.length,
-                    minHeight: 4,
-                  ),
-                ],
               ],
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Hasta tres pósters solapados con un ligero giro y un sello encima.
+class _Collage extends StatelessWidget {
+  final List<Map<String, dynamic>> films;
+
+  const _Collage({required this.films});
+
+  @override
+  Widget build(BuildContext context) {
+    final lista = films.take(3).toList();
+    final cuenta = lista.isEmpty ? 1 : lista.length;
+    const ancho = 56.0;
+    const paso = 20.0;
+    return SizedBox(
+      width: ancho + (cuenta - 1) * paso + 6,
+      height: 104,
+      child: Stack(
+        children: [
+          for (var i = 0; i < cuenta; i++)
+            Positioned(
+              left: i * paso,
+              top: i.isEven ? 10.0 : 2.0,
+              child: Transform.rotate(
+                angle: (i - (cuenta - 1) / 2) * 0.08,
+                child: Container(
+                  width: ancho,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(4),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.35),
+                        blurRadius: 6,
+                        offset: const Offset(0, 2),
+                      ),
+                    ],
+                  ),
+                  child: Poster(
+                    ruta: lista.isEmpty ? null : posterDe(lista[i]),
+                  ),
+                ),
+              ),
+            ),
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: Center(
+              child: Transform.rotate(
+                angle: -0.14,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                  decoration: BoxDecoration(
+                    color: Paleta.papel.withValues(alpha: 0.92),
+                    border: Border.all(color: Paleta.sello, width: 1.2),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                  child: Text(
+                    'COMPLETADO',
+                    style: Tema.maquina(size: 8.5, color: Paleta.sello),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -324,6 +699,7 @@ class _Avatares extends StatelessWidget {
     final extra = nombres.length - visibles.length;
     final fondo = Theme.of(context).colorScheme.surfaceContainerLow;
     final total = visibles.length + (extra > 0 ? 1 : 0);
+    if (total == 0) return const SizedBox.shrink();
     return SizedBox(
       width: paso * (total - 1) + radio * 2 + 2,
       height: radio * 2 + 2,
@@ -351,139 +727,6 @@ class _Avatares extends StatelessWidget {
                 ),
               ),
             ),
-        ],
-      ),
-    );
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Hoja para crear un ciclo
-// ---------------------------------------------------------------------------
-
-class _HojaNuevoCiclo extends StatefulWidget {
-  final String clubId;
-
-  const _HojaNuevoCiclo({required this.clubId});
-
-  @override
-  State<_HojaNuevoCiclo> createState() => _HojaNuevoCicloState();
-}
-
-class _HojaNuevoCicloState extends State<_HojaNuevoCiclo> {
-  List<Map<String, dynamic>>? _miembros;
-  final Set<String> _sel = {};
-  bool _creando = false;
-  String? _error;
-
-  @override
-  void initState() {
-    super.initState();
-    _cargar();
-  }
-
-  Future<void> _cargar() async {
-    try {
-      final m = await CicloService.miembros(widget.clubId);
-      if (!mounted) return;
-      setState(() {
-        _miembros = m;
-        _sel.addAll([for (final x in m) x['user_id'] as String]);
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _miembros = [];
-        _error = CicloService.mensaje(e);
-      });
-    }
-  }
-
-  Future<void> _crear() async {
-    setState(() {
-      _creando = true;
-      _error = null;
-    });
-    try {
-      final id = await CicloService.crearCiclo(widget.clubId, _sel.toList());
-      if (mounted) Navigator.pop(context, id);
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _creando = false;
-        _error = CicloService.mensaje(e);
-      });
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final t = Theme.of(context).textTheme;
-    final miembros = _miembros;
-    final yo = CicloService.miId;
-
-    return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text('Nuevo ciclo', style: t.headlineSmall),
-          const SizedBox(height: 6),
-          Text(
-            'Elige quién lo juega. Cada participante propondrá una película. '
-            'Tú serás el organizador. Puedes tener varios ciclos a la vez, '
-            'por ejemplo para quien no pueda venir a una sesión.',
-            style: t.bodyMedium?.copyWith(color: context.apagado),
-          ),
-          const SizedBox(height: 12),
-          if (miembros == null)
-            const Padding(
-              padding: EdgeInsets.all(24),
-              child: Center(child: CircularProgressIndicator()),
-            )
-          else
-            for (final m in miembros)
-              Builder(builder: (context) {
-                final id = m['user_id'] as String;
-                final nombre = '${(m['profiles'] as Map?)?['nombre'] ?? '?'}';
-                final soyYo = id == yo;
-                final marcado = _sel.contains(id) || soyYo;
-                return ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: AvatarSocio(nombre),
-                  title: Text(soyYo ? '$nombre (tú)' : nombre),
-                  trailing: Icon(
-                    marcado ? Icons.check_circle : Icons.circle_outlined,
-                    color: marcado ? context.laton : context.apagado,
-                  ),
-                  onTap: soyYo
-                      ? null
-                      : () => setState(() {
-                            if (!_sel.remove(id)) _sel.add(id);
-                          }),
-                );
-              }),
-          if (_error != null) ...[
-            const SizedBox(height: 4),
-            Text(
-              _error!,
-              style: t.bodyMedium?.copyWith(
-                color: Theme.of(context).colorScheme.error,
-              ),
-            ),
-          ],
-          const SizedBox(height: 14),
-          FilledButton(
-            onPressed: (_creando || miembros == null) ? null : _crear,
-            child: _creando
-                ? const SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : Text('Crear ciclo con ${_sel.length} participantes'),
-          ),
         ],
       ),
     );

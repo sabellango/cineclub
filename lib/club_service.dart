@@ -4,6 +4,34 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 class ClubService {
   static SupabaseClient get _db => Supabase.instance.client;
 
+  /// Guarda la película en la caché `peliculas` (si ya estaba, no hace nada).
+  static Future<void> _guardarPelicula({
+    required int tmdbId,
+    required String titulo,
+    String? tituloOriginal,
+    int? anio,
+    String? posterPath,
+    String? sinopsis,
+    int? duracionMin,
+    List<String>? generos,
+  }) async {
+    // ignoreDuplicates => ON CONFLICT DO NOTHING (no necesita permiso de UPDATE)
+    await _db.from('peliculas').upsert(
+      {
+        'tmdb_id': tmdbId,
+        'titulo': titulo,
+        'titulo_original': tituloOriginal,
+        'anio': anio,
+        'poster_path': posterPath,
+        'sinopsis': sinopsis,
+        'duracion_min': duracionMin,
+        'generos': generos,
+      },
+      onConflict: 'tmdb_id',
+      ignoreDuplicates: true,
+    );
+  }
+
   /// Propone una película al club.
   /// 1) Guarda la película en la caché `peliculas` (si ya estaba, no hace nada).
   /// 2) Llama a proponer_pelicula() para el ciclo elegido, que aplica las
@@ -22,20 +50,15 @@ class ClubService {
     List<String>? generos,
     String? motivo,
   }) async {
-    // ignoreDuplicates => ON CONFLICT DO NOTHING (no necesita permiso de UPDATE)
-    await _db.from('peliculas').upsert(
-      {
-        'tmdb_id': tmdbId,
-        'titulo': titulo,
-        'titulo_original': tituloOriginal,
-        'anio': anio,
-        'poster_path': posterPath,
-        'sinopsis': sinopsis,
-        'duracion_min': duracionMin,
-        'generos': generos,
-      },
-      onConflict: 'tmdb_id',
-      ignoreDuplicates: true,
+    await _guardarPelicula(
+      tmdbId: tmdbId,
+      titulo: titulo,
+      tituloOriginal: tituloOriginal,
+      anio: anio,
+      posterPath: posterPath,
+      sinopsis: sinopsis,
+      duracionMin: duracionMin,
+      generos: generos,
     );
 
     try {
@@ -44,6 +67,42 @@ class ClubService {
         'p_tmdb': tmdbId,
         'p_motivo': motivo,
         'p_ciclo': cicloId,
+      });
+    } on PostgrestException catch (e) {
+      throw Exception(e.message);
+    }
+  }
+
+  /// Sustituye la película de una propuesta propia (mientras siga en estado
+  /// 'propuesta'). Los votos que tuviera se borran y vuelven a quien los dio.
+  static Future<void> cambiarPropuesta({
+    required String clubPeliculaId,
+    required int tmdbId,
+    required String titulo,
+    String? tituloOriginal,
+    int? anio,
+    String? posterPath,
+    String? sinopsis,
+    int? duracionMin,
+    List<String>? generos,
+    String? motivo,
+  }) async {
+    await _guardarPelicula(
+      tmdbId: tmdbId,
+      titulo: titulo,
+      tituloOriginal: tituloOriginal,
+      anio: anio,
+      posterPath: posterPath,
+      sinopsis: sinopsis,
+      duracionMin: duracionMin,
+      generos: generos,
+    );
+
+    try {
+      await _db.rpc('cambiar_propuesta', params: {
+        'p_club_pelicula': clubPeliculaId,
+        'p_tmdb': tmdbId,
+        'p_motivo': motivo,
       });
     } on PostgrestException catch (e) {
       throw Exception(e.message);

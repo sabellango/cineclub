@@ -29,7 +29,7 @@ class ResenaService {
     final data = await _db
         .from('resenas')
         .select('id, user_id, nota, comentario, spoiler, creada_en, '
-            'profiles(nombre)')
+            'profiles!user_id(nombre)')
         .eq('club_id', clubId)
         .eq('tmdb_id', tmdbId)
         .order('creada_en');
@@ -64,8 +64,8 @@ class ResenaService {
   }) async {
     final data = await _db
         .from('resenas')
-        .select('id, nota, comentario, spoiler, creada_en, tmdb_id, '
-            'profiles(nombre), peliculas(titulo, poster_path)')
+        .select('id, user_id, nota, comentario, spoiler, creada_en, tmdb_id, '
+            'profiles!user_id(nombre), peliculas(titulo, poster_path)')
         .eq('club_id', clubId)
         .order('creada_en', ascending: false)
         .limit(limite);

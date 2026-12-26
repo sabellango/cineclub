@@ -1,9 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-import 'clubs_page.dart';
 import 'config.dart';
 import 'login_page.dart';
+import 'puerta_perfil.dart';
 import 'tema.dart';
 
 Future<void> main() async {
@@ -28,7 +28,8 @@ class CineclubApp extends StatelessWidget {
   }
 }
 
-/// Decide qué pantalla mostrar: login si no hay sesión, clubs si la hay.
+/// Decide qué pantalla mostrar: login si no hay sesión; con sesión,
+/// el tutorial de primer acceso (una vez) y después los clubs.
 class AuthGate extends StatelessWidget {
   const AuthGate({super.key});
 
@@ -37,8 +38,9 @@ class AuthGate extends StatelessWidget {
     return StreamBuilder<AuthState>(
       stream: supabase.auth.onAuthStateChange,
       builder: (context, snapshot) {
-        final haySesion = supabase.auth.currentSession != null;
-        return haySesion ? const ClubsPage() : const LoginPage();
+        final sesion = supabase.auth.currentSession;
+        if (sesion == null) return const LoginPage();
+        return PuertaPerfil(key: ValueKey(sesion.user.id));
       },
     );
   }

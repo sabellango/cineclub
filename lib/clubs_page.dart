@@ -127,7 +127,7 @@ class _ClubsPageState extends State<ClubsPage> {
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => Navigator.push(
                   context,
-                  MaterialPageRoute(builder: (_) => ClubHomePage(club: club)),
+                  MaterialPageRoute(builder: (_) => ClubHomePage(club: club, esAdmin: esAdmin)),
                 ),
               );
             },

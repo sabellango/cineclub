@@ -5,6 +5,7 @@ import 'club_pelicula_page.dart';
 import 'club_service.dart';
 import 'componentes.dart';
 import 'resena_service.dart';
+import 'perfil_enlace.dart';
 import 'tema.dart';
 
 /// Watchlist común del club, con filtro por estado.
@@ -243,7 +244,7 @@ class _ClubPeliculasPageState extends State<ClubPeliculasPage>
                     overflow: TextOverflow.ellipsis,
                   ),
                   const SizedBox(height: 3),
-                  Text('Propuesta de ${autorDe(f)}', style: t.bodySmall),
+                  AutorPropuesta(f: f, clubId: widget.clubId),
                   if (motivo != null && motivo.isNotEmpty) ...[
                     const SizedBox(height: 6),
                     Text(

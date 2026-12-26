@@ -1,6 +1,9 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 /// Acceso a Supabase para los ciclos, las rondas de votación y los votos.
+///
+/// Los ciclos no tienen fases: están abiertos (cualquier socio se apunta,
+/// propone y vota) o cerrados (se vio la última película).
 class CicloService {
   static SupabaseClient get _db => Supabase.instance.client;
 
@@ -10,6 +13,15 @@ class CicloService {
   static String mensaje(Object e) => e is PostgrestException
       ? e.message
       : e.toString().replaceFirst('Exception: ', '');
+
+  /// Nombre a mostrar de un ciclo: "Ciclo N - nombre" si tiene nombre
+  /// personalizado, o solo "Ciclo N". En la base de datos solo se guarda
+  /// la parte del nombre.
+  static String titulo(Map<String, dynamic> ciclo) {
+    final n = '${ciclo['nombre'] ?? ''}'.trim();
+    final base = 'Ciclo ${ciclo['numero']}';
+    return n.isEmpty ? base : '$base - $n';
+  }
 
   static Future<bool> esAdmin(String clubId) async {
     final uid = miId;
@@ -29,7 +41,7 @@ class CicloService {
     final data = await _db
         .from('ciclos')
         .select(
-          'id, numero, estado, organizador, creado_en, '
+          'id, numero, nombre, estado, organizador, creado_en, '
           'profiles!organizador(nombre), '
           'ciclo_participantes(user_id, profiles(nombre))',
         )
@@ -43,7 +55,7 @@ class CicloService {
     return await _db
         .from('ciclos')
         .select(
-          'id, club_id, numero, estado, organizador, creado_en, '
+          'id, club_id, numero, nombre, estado, organizador, creado_en, '
           'profiles!organizador(nombre), '
           'ciclo_participantes(user_id, profiles(nombre))',
         )
@@ -51,7 +63,7 @@ class CicloService {
         .maybeSingle();
   }
 
-  /// Socios del club (para elegir participantes): user_id, nombre.
+  /// Socios del club: user_id, nombre.
   static Future<List<Map<String, dynamic>>> miembros(String clubId) async {
     final data = await _db
         .from('miembros')
@@ -82,14 +94,14 @@ class CicloService {
   static bool puedeGestionar(Map<String, dynamic> ciclo, bool admin) =>
       admin || ciclo['organizador'] == miId;
 
-  /// ¿Participo en este ciclo?
+  /// ¿Estoy apuntado a este ciclo?
   static bool participo(Map<String, dynamic> ciclo) {
     final uid = miId;
     final ps = (ciclo['ciclo_participantes'] as List?) ?? const [];
     return ps.any((p) => (p as Map)['user_id'] == uid);
   }
 
-  /// Nombres de los participantes de un ciclo.
+  /// Nombres de los apuntados a un ciclo.
   static List<({String id, String nombre})> participantes(
     Map<String, dynamic> ciclo,
   ) {
@@ -103,16 +115,21 @@ class CicloService {
     ];
   }
 
-  /// Ciclos abiertos (propuestas o en marcha) en los que participo.
-  static Future<List<Map<String, dynamic>>> ciclosActivosMios(
+  /// Ciclos abiertos del club (cualquiera puede apuntarse y proponer),
+  /// del más antiguo al más reciente.
+  static Future<List<Map<String, dynamic>>> ciclosAbiertos(
     String clubId,
   ) async {
     final todos = await ciclos(clubId);
-    return todos
-        .where((c) => c['estado'] != 'cerrado' && participo(c))
-        .toList()
+    return todos.where((c) => c['estado'] != 'cerrado').toList()
       ..sort((a, b) => (a['numero'] as num).compareTo(b['numero'] as num));
   }
+
+  /// Nombre antiguo, por compatibilidad con otras pantallas: ahora devuelve
+  /// todos los ciclos abiertos, porque al proponer uno se apunta solo.
+  static Future<List<Map<String, dynamic>>> ciclosActivosMios(
+    String clubId,
+  ) => ciclosAbiertos(clubId);
 
   /// Todas las películas de un ciclo (propuestas, elegidas y vistas).
   static Future<List<Map<String, dynamic>>> peliculasCiclo(
@@ -131,10 +148,11 @@ class CicloService {
   }
 
   /// Ronda de votación abierta del ciclo (null si no hay ninguna).
+  /// Incluye `iniciada_por`: quien la abrió es quien puede cerrarla.
   static Future<Map<String, dynamic>?> rondaAbierta(String cicloId) async {
     return await _db
         .from('rondas')
-        .select('id, numero')
+        .select('id, numero, iniciada_por')
         .eq('ciclo_id', cicloId)
         .eq('estado', 'abierta')
         .maybeSingle();
@@ -164,31 +182,28 @@ class CicloService {
     return (r as num).toInt();
   }
 
-  /// Crea un ciclo y devuelve su id. [participantes] = ids de los socios
-  /// que lo juegan (tú entras siempre).
-  static Future<String> crearCiclo(
-    String clubId,
-    List<String> participantes,
-  ) async {
-    final r = await _db.rpc('crear_ciclo', params: {
-      'p_club': clubId,
-      'p_participantes': participantes,
-    });
+  /// Crea un ciclo abierto y devuelve su id. Solo entras tú; el resto de
+  /// socios se apunta cuando quiera (o al proponer / votar).
+  static Future<String> crearCiclo(String clubId) async {
+    final r = await _db.rpc('crear_ciclo', params: {'p_club': clubId});
     return '$r';
   }
 
-  static Future<void> anadirParticipante(String cicloId, String userId) async {
-    await _db.rpc('anadir_participante', params: {
+  /// Apuntarme a un ciclo abierto.
+  static Future<void> unirse(String cicloId) async {
+    await _db.rpc('unirse_ciclo', params: {'p_ciclo': cicloId});
+  }
+
+  /// Cambia el nombre del ciclo. Vacío = vuelve a "Ciclo N".
+  static Future<void> renombrar(String cicloId, String nombre) async {
+    await _db.rpc('renombrar_ciclo', params: {
       'p_ciclo': cicloId,
-      'p_user': userId,
+      'p_nombre': nombre,
     });
   }
 
-  /// Da por cerradas las propuestas y pone el ciclo en marcha.
-  static Future<void> empezarCiclo(String cicloId) async {
-    await _db.rpc('empezar_ciclo', params: {'p_ciclo': cicloId});
-  }
-
+  /// Inicia una votación entre las películas pendientes del ciclo.
+  /// Quien la inicia es quien puede cerrarla.
   static Future<void> abrirRonda(String cicloId) async {
     await _db.rpc('abrir_ronda', params: {'p_ciclo': cicloId});
   }
@@ -208,5 +223,14 @@ class CicloService {
 
   static Future<void> cerrarRonda(String rondaId) async {
     await _db.rpc('cerrar_ronda', params: {'p_ronda': rondaId});
+  }
+
+  /// Marca la película elegida como vista. Devuelve true si con ella se ha
+  /// completado el ciclo (se cierra solo al verse la última).
+  static Future<bool> sesionRealizada(String clubPeliculaId) async {
+    final r = await _db.rpc('sesion_realizada', params: {
+      'p_club_pelicula': clubPeliculaId,
+    });
+    return r == true;
   }
 }

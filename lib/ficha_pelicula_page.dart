@@ -3,6 +3,7 @@ import 'dart:ui' show ImageFilter;
 import 'package:material_ui/material_ui.dart';
 
 import 'boton_proponer.dart';
+import 'cambio_propuesta.dart';
 import 'club_service.dart';
 import 'componentes.dart';
 import 'tema.dart';
@@ -13,10 +14,15 @@ class FichaPeliculaPage extends StatefulWidget {
   final int tmdbId;
   final String clubId;
 
+  /// Si viene, el botón sustituye esa propuesta propia por esta película y la
+  /// pantalla se cierra devolviendo true cuando se ha cambiado.
+  final CambioPropuesta? cambio;
+
   const FichaPeliculaPage({
     super.key,
     required this.tmdbId,
     required this.clubId,
+    this.cambio,
   });
 
   @override
@@ -191,7 +197,10 @@ class _FichaPeliculaPageState extends State<FichaPeliculaPage> {
                   sinopsis: p.sinopsis,
                   duracionMin: p.duracionMin,
                   generos: p.generos,
-                  alProponer: _cargarEstado,
+                  cambio: widget.cambio,
+                  alProponer: widget.cambio != null
+                      ? () => Navigator.pop(context, true)
+                      : _cargarEstado,
                 )
               else
                 Container(

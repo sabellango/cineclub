@@ -1,0 +1,34 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "cineclub (Chrome)",
+      "request": "launch",
+      "type": "dart",
+      "deviceId": "chrome",
+      "args": [
+        "--dart-define-from-file=env.json"
+      ]
+    },
+    {
+      "name": "cineclub (Chrome, sin Graphite)",
+      "request": "launch",
+      "type": "dart",
+      "deviceId": "chrome",
+      "args": [
+        "--dart-define-from-file=env.json",
+        "--web-browser-flag=--disable-features=SkiaGraphite"
+      ]
+    },
+    {
+      "name": "cineclub (Chrome, modo profile)",
+      "request": "launch",
+      "type": "dart",
+      "deviceId": "chrome",
+      "flutterMode": "profile",
+      "args": [
+        "--dart-define-from-file=env.json"
+      ]
+    }
+  ]
+}

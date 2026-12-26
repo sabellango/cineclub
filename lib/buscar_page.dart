@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'cambio_propuesta.dart';
 import 'club_service.dart';
 import 'componentes.dart';
 import 'ficha_pelicula_page.dart';
@@ -12,7 +13,11 @@ import 'tmdb_service.dart';
 class BuscarPage extends StatefulWidget {
   final String clubId;
 
-  const BuscarPage({super.key, required this.clubId});
+  /// Si viene, el buscador sirve para elegir la película que sustituye a esa
+  /// propuesta y se abre como pantalla aparte (con flecha de volver).
+  final CambioPropuesta? cambio;
+
+  const BuscarPage({super.key, required this.clubId, this.cambio});
 
   @override
   State<BuscarPage> createState() => _BuscarPageState();
@@ -91,24 +96,50 @@ class _BuscarPageState extends State<BuscarPage> implements Recargable {
   }
 
   Future<void> _abrir(PeliculaResumen p) async {
-    await Navigator.push(
+    final hecho = await Navigator.push<bool>(
       context,
       MaterialPageRoute(
-        builder: (_) => FichaPeliculaPage(tmdbId: p.id, clubId: widget.clubId),
+        builder: (_) => FichaPeliculaPage(
+          tmdbId: p.id,
+          clubId: widget.clubId,
+          cambio: widget.cambio,
+        ),
       ),
     );
-    if (mounted) recargar();
+    if (!mounted) return;
+    if (hecho == true && widget.cambio != null) {
+      Navigator.pop(context, true); // vuelve al ciclo
+      return;
+    }
+    recargar();
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Buscar'),
-        automaticallyImplyLeading: false,
+        title: Text(widget.cambio == null ? 'Buscar' : 'Cambiar propuesta'),
+        automaticallyImplyLeading: widget.cambio != null,
       ),
       body: Column(
         children: [
+          if (widget.cambio != null)
+            Container(
+              width: double.infinity,
+              margin: const EdgeInsets.fromLTRB(16, 4, 16, 6),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                border: Border.all(
+                  color: Theme.of(context).colorScheme.primary,
+                ),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Text(
+                'Elige la película que sustituirá a '
+                '«${widget.cambio!.titulo}».',
+                style: Theme.of(context).textTheme.bodyMedium,
+              ),
+            ),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
             child: TextField(

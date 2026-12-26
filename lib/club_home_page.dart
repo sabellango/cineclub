@@ -8,12 +8,12 @@ import 'componentes.dart';
 import 'inicio_page.dart';
 
 /// Pantalla principal de un club: barra inferior con cinco secciones.
-/// (Mantiene el nombre y el constructor de siempre, así clubs_page.dart
-/// no necesita cambios.)
+/// [esAdmin] se pasa a Inicio, que muestra el menú de administración.
 class ClubHomePage extends StatefulWidget {
   final Map<String, dynamic> club;
+  final bool esAdmin;
 
-  const ClubHomePage({super.key, required this.club});
+  const ClubHomePage({super.key, required this.club, this.esAdmin = false});
 
   @override
   State<ClubHomePage> createState() => _ClubHomePageState();
@@ -50,7 +50,12 @@ class _ClubHomePageState extends State<ClubHomePage> {
         body: IndexedStack(
           index: _i,
           children: [
-            InicioPage(key: _claves[_inicio], club: widget.club, alIr: _ir),
+            InicioPage(
+              key: _claves[_inicio],
+              club: widget.club,
+              alIr: _ir,
+              esAdmin: widget.esAdmin,
+            ),
             BuscarPage(key: _claves[_buscar], clubId: _clubId),
             ClubPeliculasPage(
               key: _claves[_watchlist],

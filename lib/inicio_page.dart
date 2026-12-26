@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/services.dart';
@@ -9,18 +10,31 @@ import 'club_service.dart';
 import 'componentes.dart';
 import 'puntos_service.dart';
 import 'resena_service.dart';
+import 'pelicula_enlace.dart';
 import 'tema.dart';
 import 'tmdb_service.dart' show urlImagen;
+import 'clubs_page.dart';
+import 'config.dart';
+import 'notificaciones_page.dart';
+import 'notificaciones_service.dart';
+import 'perfil_enlace.dart';
+import 'socios_page.dart';
 
 /// Inicio del club: qué se está viendo, cómo va todo y qué se comenta.
 class InicioPage extends StatefulWidget {
   final Map<String, dynamic> club;
+  final bool esAdmin;
 
   /// Cambia de pestaña en la barra inferior (0 Inicio, 1 Buscar,
   /// 2 Watchlist, 3 Ciclos, 4 Carnet).
   final void Function(int) alIr;
 
-  const InicioPage({super.key, required this.club, required this.alIr});
+  const InicioPage({
+    super.key,
+    required this.club,
+    required this.alIr,
+    this.esAdmin = false,
+  });
 
   @override
   State<InicioPage> createState() => _InicioPageState();
@@ -38,11 +52,13 @@ class _InicioPageState extends State<InicioPage> implements Recargable {
   List<Map<String, dynamic>> _resenas = [];
   Map<int, ({double media, int n})> _notas = {};
 
-  /// ids de ciclos con una votación abierta en la que puedo votar
+  /// ids de ciclos abiertos con una votación en marcha
   Set<String> _votando = {};
 
   final _carrusel = PageController(viewportFraction: 0.92);
   int _pagina = 0;
+
+  StreamSubscription<Notificacion>? _subNotis;
 
   String get _clubId => widget.club['id'] as String;
 
@@ -50,16 +66,20 @@ class _InicioPageState extends State<InicioPage> implements Recargable {
   void initState() {
     super.initState();
     recargar();
+    NotificacionesService.iniciar(_clubId);
+    _subNotis = NotificacionesService.nuevas.listen(_avisarNueva);
   }
 
   @override
   void dispose() {
+    _subNotis?.cancel();
     _carrusel.dispose();
     super.dispose();
   }
 
   @override
   Future<void> recargar() async {
+    NotificacionesService.contar(_clubId);
     try {
       final r = await Future.wait<Object?>([
         PuntosService.miNombre(),
@@ -72,17 +92,14 @@ class _InicioPageState extends State<InicioPage> implements Recargable {
       ]);
       final ciclos = r[3] as List<Map<String, dynamic>>;
 
-      // Votaciones abiertas en ciclos en los que participo
-      final enCurso = ciclos.where(
-        (c) => c['estado'] == 'en_curso' && CicloService.participo(c),
-      );
+      // Votaciones en marcha en los ciclos abiertos (cualquier socio vota)
+      final abiertos = ciclos.where((c) => c['estado'] != 'cerrado').toList();
       final votando = <String>{};
       final rondas = await Future.wait([
-        for (final c in enCurso) CicloService.rondaAbierta(c['id'] as String),
+        for (final c in abiertos) CicloService.rondaAbierta(c['id'] as String),
       ]);
-      final lista = enCurso.toList();
-      for (var i = 0; i < lista.length; i++) {
-        if (rondas[i] != null) votando.add(lista[i]['id'] as String);
+      for (var i = 0; i < abiertos.length; i++) {
+        if (rondas[i] != null) votando.add(abiertos[i]['id'] as String);
       }
 
       if (!mounted) return;
@@ -112,6 +129,27 @@ class _InicioPageState extends State<InicioPage> implements Recargable {
     if (mounted) recargar();
   }
 
+  /// Aviso en pantalla cuando llega una notificación con la app abierta.
+  void _avisarNueva(Notificacion n) {
+    if (!mounted) return;
+    final mensajero = ScaffoldMessenger.of(context);
+    mensajero.hideCurrentSnackBar();
+    mensajero.showSnackBar(
+      SnackBar(
+        content: Text(n.resumen, maxLines: 2, overflow: TextOverflow.ellipsis),
+        action: SnackBarAction(label: 'Ver', onPressed: _abrirNotificaciones),
+      ),
+    );
+  }
+
+  Future<void> _abrirNotificaciones() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => NotificacionesPage(clubId: _clubId)),
+    );
+    NotificacionesService.contar(_clubId);
+  }
+
   void _mostrarInvitacion() {
     final codigo = widget.club['codigo_invitacion'] as String;
     final mensajero = ScaffoldMessenger.of(context);
@@ -127,9 +165,7 @@ class _InicioPageState extends State<InicioPage> implements Recargable {
             const SizedBox(height: 6),
             Text(
               'Compártelo con tus amigos para que se unan al club.',
-              style: Theme.of(ctx)
-                  .textTheme
-                  .bodyMedium
+              style: Theme.of(ctx).textTheme.bodyMedium
                   ?.copyWith(color: ctx.apagado),
             ),
             const SizedBox(height: 20),
@@ -173,10 +209,53 @@ class _InicioPageState extends State<InicioPage> implements Recargable {
       appBar: AppBar(
         title: Text(widget.club['nombre'] as String),
         actions: [
+          ValueListenableBuilder<int>(
+            valueListenable: NotificacionesService.sinLeer,
+            builder: (_, n, _) => IconButton(
+              tooltip: n > 0
+                  ? 'Notificaciones ($n sin leer)'
+                  : 'Notificaciones',
+              icon: Badge(
+                isLabelVisible: n > 0,
+                label: Text(n > 99 ? '99+' : '$n'),
+                child: const Icon(Icons.notifications_outlined),
+              ),
+              onPressed: _abrirNotificaciones,
+            ),
+          ),
           IconButton(
             tooltip: 'Invitar al club',
             icon: const Icon(Icons.person_add_alt_1_outlined),
             onPressed: _mostrarInvitacion,
+          ),
+          IconButton(
+            icon: const Icon(Icons.groups_outlined),
+            tooltip: 'Socios',
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => SociosPage(clubId: _clubId)),
+            ),
+          ),
+          PopupMenuButton<String>(
+            tooltip: 'Más opciones',
+            onSelected: (v) {
+              if (v == 'clubs') {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const ClubsPage()),
+                );
+              } else if (v == 'salir') {
+                NotificacionesService.detener();
+                supabase.auth.signOut();
+              }
+            },
+            itemBuilder: (_) => [
+              if (widget.esAdmin)
+                const PopupMenuItem(
+                  value: 'clubs',
+                  child: Text('Mis clubs / Crear club'),
+                ),
+              const PopupMenuItem(value: 'salir', child: Text('Cerrar sesión')),
+            ],
           ),
         ],
       ),
@@ -206,8 +285,11 @@ class _InicioPageState extends State<InicioPage> implements Recargable {
 
   List<Map<String, dynamic>> get _vistas {
     final v = _films.where((f) => f['estado'] == 'vista').toList();
-    v.sort((a, b) =>
-        '${b['vista_en'] ?? b['creada_en']}'.compareTo('${a['vista_en'] ?? a['creada_en']}'));
+    v.sort(
+      (a, b) => '${b['vista_en'] ?? b['creada_en']}'.compareTo(
+        '${a['vista_en'] ?? a['creada_en']}',
+      ),
+    );
     return v;
   }
 
@@ -250,7 +332,7 @@ class _InicioPageState extends State<InicioPage> implements Recargable {
             _estadisticas(),
             if (_activos.isNotEmpty) ...[
               const SizedBox(height: 28),
-              _tituloSeccion('Ciclos en marcha', 'Ver todos', 3),
+              _tituloSeccion('Ciclos abiertos', 'Ver todos', 3),
               for (final c in _activos.take(3)) _filaCiclo(c),
             ],
             if (_porVer.isNotEmpty) ...[
@@ -405,7 +487,9 @@ class _InicioPageState extends State<InicioPage> implements Recargable {
                           Text(
                             ciclo == null
                                 ? 'En cartelera'
-                                : 'En cartelera · Ciclo ${ciclo['numero']}',
+                                : 'En cartelera · ${CicloService.titulo(ciclo)}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                             style: t.labelMedium?.copyWith(
                               color: const Color(0xFFDDB65F),
                               fontWeight: FontWeight.w700,
@@ -419,9 +503,10 @@ class _InicioPageState extends State<InicioPage> implements Recargable {
                             style: Tema.titulo(size: 24, color: blanco),
                           ),
                           const SizedBox(height: 6),
-                          Text(
-                            'Propuesta de ${autorDe(f)}',
-                            style: t.bodySmall?.copyWith(
+                          AutorPropuesta(
+                            f: f,
+                            clubId: _clubId,
+                            estilo: t.bodySmall?.copyWith(
                               color: blanco.withValues(alpha: 0.75),
                             ),
                           ),
@@ -458,9 +543,10 @@ class _InicioPageState extends State<InicioPage> implements Recargable {
     final String texto;
     final String boton;
     if (activos.isEmpty) {
-      titulo = 'No hay ningún ciclo en marcha';
-      texto = 'Crea uno, elige quién participa y que cada uno proponga su '
-          'película.';
+      titulo = 'No hay ningún ciclo abierto';
+      texto =
+          'Crea uno: quien quiera se apunta y propone su película. Cuando '
+          'quedéis, votáis cuál ver.';
       boton = 'Crear un ciclo';
     } else if (_votando.isNotEmpty) {
       titulo = 'Hay una votación abierta';
@@ -468,7 +554,8 @@ class _InicioPageState extends State<InicioPage> implements Recargable {
       boton = 'Ir a votar';
     } else {
       titulo = 'Nada en cartelera todavía';
-      texto = 'Cuando un ciclo elija película, aparecerá aquí.';
+      texto = 'Cuando quedéis, iniciad una votación en un ciclo y la elegida '
+          'aparecerá aquí.';
       boton = 'Ver ciclos';
     }
     return Padding(
@@ -489,10 +576,7 @@ class _InicioPageState extends State<InicioPage> implements Recargable {
             const SizedBox(height: 8),
             Text(texto, style: t.bodyMedium?.copyWith(color: context.apagado)),
             const SizedBox(height: 18),
-            FilledButton(
-              onPressed: () => widget.alIr(3),
-              child: Text(boton),
-            ),
+            FilledButton(onPressed: () => widget.alIr(3), child: Text(boton)),
           ],
         ),
       ),
@@ -505,27 +589,27 @@ class _InicioPageState extends State<InicioPage> implements Recargable {
   Widget _estadisticas() {
     final nota = _notaClub;
     Widget celda(String valor, String etiqueta) => Expanded(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 14),
-            child: Column(
-              children: [
-                Text(valor, style: Tema.maquina(size: 28, color: context.laton)),
-                const SizedBox(height: 2),
-                Text(
-                  etiqueta,
-                  style: Theme.of(context).textTheme.bodySmall,
-                  textAlign: TextAlign.center,
-                ),
-              ],
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 14),
+        child: Column(
+          children: [
+            Text(valor, style: Tema.maquina(size: 28, color: context.laton)),
+            const SizedBox(height: 2),
+            Text(
+              etiqueta,
+              style: Theme.of(context).textTheme.bodySmall,
+              textAlign: TextAlign.center,
             ),
-          ),
-        );
+          ],
+        ),
+      ),
+    );
 
     Widget corte() => SizedBox(
-          width: 1,
-          height: 52,
-          child: CustomPaint(painter: Perforacion(context.linea, vertical: true)),
-        );
+      width: 1,
+      height: 52,
+      child: CustomPaint(painter: Perforacion(context.linea, vertical: true)),
+    );
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -539,7 +623,10 @@ class _InicioPageState extends State<InicioPage> implements Recargable {
           children: [
             celda('${_vistas.length}', 'películas\nvistas'),
             corte(),
-            celda(nota == null ? '—' : nota.toStringAsFixed(1), 'nota media\ndel club'),
+            celda(
+              nota == null ? '—' : nota.toStringAsFixed(1),
+              'nota media\ndel club',
+            ),
             corte(),
             celda('$_socios', _socios == 1 ? 'socio' : 'socios'),
           ],
@@ -549,7 +636,7 @@ class _InicioPageState extends State<InicioPage> implements Recargable {
   }
 
   // ------------------------------------------------------------------
-  // Ciclos en marcha
+  // Ciclos abiertos
   // ------------------------------------------------------------------
   Widget _filaCiclo(Map<String, dynamic> c) {
     final t = Theme.of(context).textTheme;
@@ -558,21 +645,32 @@ class _InicioPageState extends State<InicioPage> implements Recargable {
     final vistas = films.where((f) => f['estado'] == 'vista').length;
     final participo = CicloService.participo(c);
     final votar = _votando.contains(id);
-    final subtitulo = c['estado'] == 'propuestas'
-        ? 'Recogiendo propuestas · ${films.length} hasta ahora'
-        : votar
-            ? 'Votación abierta'
-            : 'Vistas $vistas de ${films.length}';
+    final hayElegida = films.any((f) => f['estado'] == 'oficial');
+    final subtitulo = votar
+        ? 'Votación abierta'
+        : hayElegida
+        ? 'Toca ver la película elegida'
+        : films.isEmpty
+        ? 'Sin propuestas todavía'
+        : 'Vistas $vistas de ${films.length}';
 
     return ListTile(
       contentPadding: const EdgeInsets.symmetric(horizontal: 20),
       leading: CircleAvatar(
         backgroundColor: Theme.of(context).colorScheme.surfaceContainerHigh,
-        child: Text('${c['numero']}', style: Tema.maquina(size: 16, color: context.laton)),
+        child: Text(
+          '${c['numero']}',
+          style: Tema.maquina(size: 16, color: context.laton),
+        ),
       ),
-      title: Text('Ciclo ${c['numero']}', style: t.titleMedium),
+      title: Text(
+        CicloService.titulo(c),
+        style: t.titleMedium,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
       subtitle: Text(
-        participo ? subtitulo : '$subtitulo · no participas',
+        participo ? subtitulo : '$subtitulo · sin apuntarte',
         style: t.bodySmall,
       ),
       trailing: votar
@@ -675,22 +773,47 @@ class _InicioPageState extends State<InicioPage> implements Recargable {
     final titulo = '${(r['peliculas'] as Map?)?['titulo'] ?? ''}';
     final spoiler = r['spoiler'] == true;
     final comentario = '${r['comentario'] ?? ''}'.trim();
+    final autorId = '${r['user_id']}';
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          AvatarSocio(nombre, radio: 16),
+          SocioLink(
+            userId: autorId,
+            clubId: _clubId,
+            child: AvatarSocio(nombre, radio: 16),
+          ),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  '$nombre sobre $titulo',
-                  style: t.titleSmall,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
+                Wrap(
+                  children: [
+                    SocioLink(
+                      userId: autorId,
+                      clubId: _clubId,
+                      child: Text(
+                        nombre,
+                        style: t.titleSmall?.copyWith(
+                          decoration: TextDecoration.underline,
+                          decorationStyle: TextDecorationStyle.dotted,
+                          decorationColor: context.apagado,
+                        ),
+                      ),
+                    ),
+                    Text(' sobre ', style: t.titleSmall),
+                    if (r['tmdb_id'] != null && titulo.isNotEmpty)
+                      TituloPeli(
+                        titulo: titulo,
+                        tmdbId: (r['tmdb_id'] as num).toInt(),
+                        clubId: _clubId,
+                        style: t.titleSmall,
+                      )
+                    else
+                      Text(titulo, style: t.titleSmall),
+                  ],
                 ),
                 const SizedBox(height: 4),
                 Estrellas((r['nota'] as num).toDouble(), tam: 15),
@@ -720,9 +843,19 @@ class _InicioPageState extends State<InicioPage> implements Recargable {
   Widget _comoFunciona() {
     final t = Theme.of(context).textTheme;
     const pasos = [
-      ('Crea un ciclo', 'Elige quién participa. Cada uno propone una película.'),
-      ('Votad', 'Se vota una a una; la más votada es la que toca ver.'),
-      ('Ved y puntuad', 'Tras la sesión, reseñad con estrellas y ganad puntos.'),
+      (
+        'Abre un ciclo',
+        'Quien quiera se apunta y propone una película.',
+      ),
+      (
+        'Votad cuando quedéis',
+        'Cualquiera inicia la votación; la más votada es la que toca ver.',
+      ),
+      (
+        'Ved y puntuad',
+        'Tras la sesión, reseñad con estrellas y ganad puntos. El ciclo se '
+            'cierra solo al verlas todas.',
+      ),
     ];
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -805,7 +938,10 @@ class _InicioPageState extends State<InicioPage> implements Recargable {
                   ],
                 ),
               ),
-              Text('$_saldo', style: Tema.maquina(size: 30, color: context.laton)),
+              Text(
+                '$_saldo',
+                style: Tema.maquina(size: 30, color: context.laton),
+              ),
               const SizedBox(width: 6),
               Text('pts', style: t.bodySmall),
             ],
