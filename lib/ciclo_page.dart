@@ -570,6 +570,12 @@ class _TarjetaCompletada extends StatelessWidget {
                       const SizedBox(height: 4),
                       Row(
                         children: [
+                          Icon(
+                            Icons.check_circle_outline,
+                            size: 15,
+                            color: context.apagado,
+                          ),
+                          const SizedBox(width: 5),
                           if (media != null) ...[
                             Icon(Icons.star, size: 16, color: context.laton),
                             const SizedBox(width: 3),
@@ -616,7 +622,7 @@ class _TarjetaCompletada extends StatelessWidget {
   }
 }
 
-/// Hasta tres pósters solapados con un ligero giro y un sello encima.
+/// Hasta tres pósters solapados con un ligero giro.
 class _Collage extends StatelessWidget {
   final List<Map<String, dynamic>> films;
 
@@ -657,28 +663,6 @@ class _Collage extends StatelessWidget {
                 ),
               ),
             ),
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: 0,
-            child: Center(
-              child: Transform.rotate(
-                angle: -0.14,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                  decoration: BoxDecoration(
-                    color: Paleta.papel.withValues(alpha: 0.92),
-                    border: Border.all(color: Paleta.sello, width: 1.2),
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                  child: Text(
-                    'COMPLETADO',
-                    style: Tema.maquina(size: 8.5, color: Paleta.sello),
-                  ),
-                ),
-              ),
-            ),
-          ),
         ],
       ),
     );

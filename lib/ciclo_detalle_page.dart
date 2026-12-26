@@ -406,16 +406,9 @@ class _CicloDetallePageState extends State<CicloDetallePage> {
           children: [
             Row(
               children: [
-                Icon(Icons.local_activity_outlined, size: 16, color: context.laton),
-                const SizedBox(width: 6),
-                Text(
-                  'CICLO COMPLETADO',
-                  style: t.labelSmall?.copyWith(
-                    color: context.laton,
-                    letterSpacing: 1.4,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
+                Icon(Icons.check_circle_outline, size: 15, color: context.apagado),
+                const SizedBox(width: 5),
+                Text('Completado', style: t.bodySmall),
               ],
             ),
             const SizedBox(height: 8),
