@@ -4,11 +4,14 @@ import 'ciclo_service.dart';
 import 'club_pelicula_page.dart';
 import 'club_service.dart';
 import 'componentes.dart';
+import 'ficha_pelicula_page.dart';
 import 'resena_service.dart';
 import 'perfil_enlace.dart';
 import 'tema.dart';
+import 'watchlist_service.dart';
 
-/// Watchlist común del club, con filtro por estado.
+/// Mi watchlist: lo que he guardado o propuesto, con filtros.
+/// (La clase conserva el nombre para no tener que tocar la barra inferior.)
 class ClubPeliculasPage extends StatefulWidget {
   final String clubId;
 
@@ -38,9 +41,24 @@ class _ClubPeliculasPageState extends State<ClubPeliculasPage>
   @override
   Future<void> recargar() async {
     try {
-      final items = await ClubService.listar(widget.clubId);
+      final guardadas = await WatchlistService.listar();
+      final delClub = await ClubService.listar(widget.clubId);
+      final vistas = await WatchlistService.misVistas();
       final notas = await ResenaService.notasClub(widget.clubId);
       if (!mounted) return;
+      final porTmdb = {
+        for (final f in delClub) (f['tmdb_id'] as num).toInt(): f,
+      };
+      final items = guardadas.map((g) {
+        final id = (g['tmdb_id'] as num).toInt();
+        final club = porTmdb[id];
+        final vista = vistas.contains(id) || club?['estado'] == 'vista';
+        return <String, dynamic>{
+          ...g,
+          'club': club,
+          'grupo': vista ? 'vista' : (club != null ? 'propuesta' : 'pendiente'),
+        };
+      }).toList();
       setState(() {
         _items = items;
         _notas = notas;
@@ -61,7 +79,7 @@ class _ClubPeliculasPageState extends State<ClubPeliculasPage>
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Retirar propuesta'),
-        content: Text('¿Quieres retirar "${tituloDe(f)}" de la lista?'),
+        content: Text('¿Quieres retirar "${tituloDe(f)}" del club? Seguirá en tu watchlist.'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
@@ -86,32 +104,43 @@ class _ClubPeliculasPageState extends State<ClubPeliculasPage>
     }
   }
 
-  int _rango(String estado) => switch (estado) {
-        'oficial' => 0,
-        'propuesta' => 1,
-        _ => 2,
-      };
-
-  List<Map<String, dynamic>> get _visibles {
-    final lista = _items
-        .where((f) => _filtro == 'todas' || f['estado'] == _filtro)
-        .toList();
-    lista.sort((a, b) {
-      final r = _rango(a['estado'] as String)
-          .compareTo(_rango(b['estado'] as String));
-      if (r != 0) return r;
-      if (a['estado'] == 'vista') {
-        // Las vistas, de la más reciente a la más antigua
-        return '${b['vista_en'] ?? ''}'.compareTo('${a['vista_en'] ?? ''}');
-      }
-      return '${a['creada_en']}'.compareTo('${b['creada_en']}');
-    });
-    return lista;
+  Future<void> _quitar(Map<String, dynamic> f) async {
+    try {
+      await WatchlistService.quitar((f['tmdb_id'] as num).toInt());
+      await recargar();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('No se ha podido quitar: ${CicloService.mensaje(e)}')),
+      );
+    }
   }
 
-  int _cuenta(String estado) => estado == 'todas'
+  Future<void> _abrir(Map<String, dynamic> f) async {
+    final club = f['club'] as Map<String, dynamic>?;
+    if (club != null) {
+      await abrirPeliculaClub(context, widget.clubId, club);
+    } else {
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => FichaPeliculaPage(
+            tmdbId: (f['tmdb_id'] as num).toInt(),
+            clubId: widget.clubId,
+          ),
+        ),
+      );
+    }
+    if (mounted) recargar();
+  }
+
+  List<Map<String, dynamic>> get _visibles => _items
+      .where((f) => _filtro == 'todas' || f['grupo'] == _filtro)
+      .toList();
+
+  int _cuenta(String grupo) => grupo == 'todas'
       ? _items.length
-      : _items.where((f) => f['estado'] == estado).length;
+      : _items.where((f) => f['grupo'] == grupo).length;
 
   @override
   Widget build(BuildContext context) {
@@ -141,8 +170,8 @@ class _ClubPeliculasPageState extends State<ClubPeliculasPage>
             children: [
               for (final (id, nombre) in const [
                 ('todas', 'Todas'),
-                ('oficial', 'Oficial'),
                 ('propuesta', 'Propuestas'),
+                ('pendiente', 'Pendientes'),
                 ('vista', 'Vistas'),
               ])
                 Padding(
@@ -181,29 +210,29 @@ class _ClubPeliculasPageState extends State<ClubPeliculasPage>
 
   Widget _vacio() {
     switch (_filtro) {
-      case 'oficial':
-        return const Vacio(
-          icono: Icons.local_activity_outlined,
-          titulo: 'Ninguna película elegida',
-          texto: 'La ganadora de cada votación aparecerá aquí hasta que la veáis.',
-        );
       case 'propuesta':
         return const Vacio(
           icono: Icons.playlist_add,
           titulo: 'No hay propuestas',
-          texto: 'Las películas que propongan los socios aparecerán aquí.',
+          texto: 'Las películas de tu lista propuestas al club aparecerán aquí.',
+        );
+      case 'pendiente':
+        return const Vacio(
+          icono: Icons.bookmark_border,
+          titulo: 'Nada pendiente',
+          texto: 'Guarda películas desde su ficha para tenerlas a mano.',
         );
       case 'vista':
         return const Vacio(
           icono: Icons.check_circle_outline,
-          titulo: 'Todavía no habéis visto ninguna',
-          texto: 'Cuando el admin marque una sesión como realizada, pasará aquí.',
+          titulo: 'Todavía no has visto ninguna',
+          texto: 'Las películas de tu lista que ya hayas visto aparecerán aquí.',
         );
       default:
         return Vacio(
           icono: Icons.video_library_outlined,
-          titulo: 'La watchlist está vacía',
-          texto: 'Busca una película y propónla al club.',
+          titulo: 'Tu watchlist está vacía',
+          texto: 'Busca una película y guárdala desde su ficha.',
           accion: widget.alIr == null
               ? null
               : FilledButton(
@@ -216,16 +245,17 @@ class _ClubPeliculasPageState extends State<ClubPeliculasPage>
 
   Widget _fila(Map<String, dynamic> f) {
     final t = Theme.of(context).textTheme;
-    final estado = f['estado'] as String;
-    final motivo = f['motivo'] as String?;
-    final esMia = f['propuesta_por'] == CicloService.miId;
+    final club = f['club'] as Map<String, dynamic>?;
+    final grupo = f['grupo'] as String;
+    final motivo = club?['motivo'] as String?;
     final nota = _notas[(f['tmdb_id'] as num).toInt()];
+    // Mi propuesta que aún no ha salido elegida: se puede retirar
+    final retirable = club != null &&
+        club['estado'] == 'propuesta' &&
+        club['propuesta_por'] == CicloService.miId;
 
     return InkWell(
-      onTap: () async {
-        await abrirPeliculaClub(context, widget.clubId, f);
-        if (mounted) recargar();
-      },
+      onTap: () => _abrir(f),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         child: Row(
@@ -243,8 +273,10 @@ class _ClubPeliculasPageState extends State<ClubPeliculasPage>
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                   ),
-                  const SizedBox(height: 3),
-                  AutorPropuesta(f: f, clubId: widget.clubId),
+                  if (club != null) ...[
+                    const SizedBox(height: 3),
+                    AutorPropuesta(f: club, clubId: widget.clubId),
+                  ],
                   if (motivo != null && motivo.isNotEmpty) ...[
                     const SizedBox(height: 6),
                     Text(
@@ -254,31 +286,39 @@ class _ClubPeliculasPageState extends State<ClubPeliculasPage>
                       overflow: TextOverflow.ellipsis,
                     ),
                   ],
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      EtiquetaEstado(estado),
-                      if (nota != null) ...[
-                        const SizedBox(width: 12),
-                        Icon(Icons.star, size: 16, color: context.laton),
-                        const SizedBox(width: 3),
-                        Text(
-                          nota.media.toStringAsFixed(1),
-                          style: t.titleSmall?.copyWith(color: context.laton),
-                        ),
-                        const SizedBox(width: 4),
-                        Text('(${nota.n})', style: t.bodySmall),
+                  if (grupo != 'pendiente') ...[
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        EtiquetaEstado(grupo),
+                        if (nota != null) ...[
+                          const SizedBox(width: 12),
+                          Icon(Icons.star, size: 16, color: context.laton),
+                          const SizedBox(width: 3),
+                          Text(
+                            nota.media.toStringAsFixed(1),
+                            style: t.titleSmall?.copyWith(color: context.laton),
+                          ),
+                          const SizedBox(width: 4),
+                          Text('(${nota.n})', style: t.bodySmall),
+                        ],
                       ],
-                    ],
-                  ),
+                    ),
+                  ],
                 ],
               ),
             ),
-            if (esMia && estado == 'propuesta')
+            if (retirable)
               IconButton(
                 tooltip: 'Retirar mi propuesta',
                 icon: const Icon(Icons.delete_outline),
-                onPressed: () => _retirar(f),
+                onPressed: () => _retirar(club),
+              )
+            else
+              IconButton(
+                tooltip: 'Quitar de mi watchlist',
+                icon: const Icon(Icons.bookmark_remove_outlined),
+                onPressed: () => _quitar(f),
               ),
           ],
         ),

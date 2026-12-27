@@ -200,14 +200,6 @@ class SociosService {
   }
 }
 
-const _rangos = ['Cinéfilo', 'Crítico', 'Director', 'Productor', 'Leyenda'];
-
-/// Rango según cartillas completadas (20 películas por cartilla).
-String _rangoDe(int vistas) {
-  final nivel = (vistas ~/ 20).clamp(0, _rangos.length - 1);
-  return _rangos[nivel];
-}
-
 class SociosPage extends StatefulWidget {
   final String clubId;
   const SociosPage({super.key, required this.clubId});
@@ -292,9 +284,9 @@ class _SociosPageState extends State<SociosPage> {
                   // columnas en lugar de hacerse más grandes.
                   gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
                     maxCrossAxisExtent: 220,
-                    mainAxisExtent: 352,
-                    mainAxisSpacing: 12,
-                    crossAxisSpacing: 12,
+                    mainAxisExtent: 272,
+                    mainAxisSpacing: 10,
+                    crossAxisSpacing: 10,
                   ),
                   itemCount: socios.length,
                   itemBuilder: (context, i) => _TarjetaSocio(
@@ -335,9 +327,9 @@ class _TarjetaSocio extends StatelessWidget {
         onTap: alTocar,
         child: Column(
           children: [
-            _cabecera(context, colores, tema),
+            _cabecera(colores, tema),
             Padding(
-              padding: const EdgeInsets.fromLTRB(10, 8, 10, 0),
+              padding: const EdgeInsets.fromLTRB(10, 6, 10, 0),
               child: Column(
                 children: [
                   Text(
@@ -354,12 +346,12 @@ class _TarjetaSocio extends StatelessWidget {
                       style: tema.textTheme.bodySmall
                           ?.copyWith(color: colores.onSurfaceVariant),
                     ),
-                  const SizedBox(height: 6),
+                  const SizedBox(height: 4),
                   SizedBox(
-                    height: 34,
+                    height: 18,
                     child: Text(
                       socio.estado ?? '',
-                      maxLines: 2,
+                      maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       textAlign: TextAlign.center,
                       style: tema.textTheme.bodySmall
@@ -371,76 +363,28 @@ class _TarjetaSocio extends StatelessWidget {
             ),
             const Spacer(),
             _estadisticas(context),
-            const SizedBox(height: 10),
+            const SizedBox(height: 8),
             _favoritas(context),
-            const SizedBox(height: 12),
+            const SizedBox(height: 10),
           ],
         ),
       ),
     );
   }
 
-  /// Banda de color con la foto asomando por debajo y las etiquetas en las
-  /// esquinas (no afectan al tamaño de la tarjeta).
-  Widget _cabecera(BuildContext context, ColorScheme colores, ThemeData tema) {
+  /// Foto centrada, con las etiquetas en las esquinas.
+  Widget _cabecera(ColorScheme colores, ThemeData tema) {
     return SizedBox(
-      height: 104,
+      height: 66,
       child: Stack(
-        alignment: Alignment.topCenter,
         children: [
           Positioned(
-            top: 0,
+            bottom: 0,
             left: 0,
             right: 0,
-            height: 66,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [
-                    context.laton.withValues(alpha: socio.esAdmin ? 0.55 : 0.35),
-                    colores.surfaceContainerHighest,
-                  ],
-                ),
-              ),
-            ),
-          ),
-          Positioned(
-            top: 8,
-            left: 8,
-            child: Text(
-              _rangoDe(socio.vistas).toUpperCase(),
-              style: tema.textTheme.labelSmall?.copyWith(
-                letterSpacing: 1,
-                fontWeight: FontWeight.w700,
-                color: colores.onSurface.withValues(alpha: 0.7),
-              ),
-            ),
-          ),
-          Positioned(
-            top: 6,
-            right: 6,
-            child: Row(
-              children: [
-                if (socio.esAdmin) _Etiqueta('Admin', colores.primary),
-                if (esYo) ...[
-                  if (socio.esAdmin) const SizedBox(width: 4),
-                  _Etiqueta('Tú', colores.secondary),
-                ],
-              ],
-            ),
-          ),
-          Positioned(
-            top: 28,
-            child: Container(
-              padding: const EdgeInsets.all(3),
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: colores.surface,
-              ),
+            child: Center(
               child: CircleAvatar(
-                radius: 33,
+                radius: 28,
                 backgroundColor: colores.surfaceContainerHighest,
                 backgroundImage: socio.avatarUrl != null
                     ? NetworkImage(socio.avatarUrl!)
@@ -448,12 +392,24 @@ class _TarjetaSocio extends StatelessWidget {
                 child: socio.avatarUrl == null
                     ? Text(
                         socio.nombre.characters.first.toUpperCase(),
-                        style: tema.textTheme.headlineSmall,
+                        style: tema.textTheme.titleLarge,
                       )
                     : null,
               ),
             ),
           ),
+          if (socio.esAdmin)
+            Positioned(
+              top: 6,
+              left: 6,
+              child: _Etiqueta('Admin', colores.primary),
+            ),
+          if (esYo)
+            Positioned(
+              top: 6,
+              right: 6,
+              child: _Etiqueta('Tú', colores.secondary),
+            ),
         ],
       ),
     );
@@ -477,7 +433,7 @@ class _TarjetaSocio extends StatelessWidget {
 
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 10),
-      padding: const EdgeInsets.symmetric(vertical: 8),
+      padding: const EdgeInsets.symmetric(vertical: 6),
       decoration: BoxDecoration(
         border: Border.symmetric(
           horizontal: BorderSide(color: context.linea),
@@ -485,13 +441,13 @@ class _TarjetaSocio extends StatelessWidget {
       ),
       child: Row(
         children: [
-          celda('${socio.vistas}', 'vistas'),
-          celda('${socio.resenas}', 'reseñas'),
+          celda('${socio.vistas}', 'Vistas'),
+          celda('${socio.resenas}', 'Reseñas'),
           celda(
             socio.notaMedia == null
                 ? '—'
                 : socio.notaMedia!.toStringAsFixed(1),
-            'nota media',
+            'Nota media',
           ),
         ],
       ),
@@ -507,7 +463,7 @@ class _TarjetaSocio extends StatelessWidget {
         .toList();
 
     return SizedBox(
-      height: 62,
+      height: 54,
       child: posters.isEmpty
           ? Center(
               child: Text(
@@ -538,11 +494,11 @@ class _TarjetaSocio extends StatelessWidget {
                       borderRadius: BorderRadius.circular(4),
                       child: Image.network(
                         url,
-                        width: 42,
-                        height: 62,
+                        width: 36,
+                        height: 54,
                         fit: BoxFit.cover,
                         errorBuilder: (_, _, _) =>
-                            const SizedBox(width: 42, height: 62),
+                            const SizedBox(width: 36, height: 54),
                       ),
                     ),
                   ),

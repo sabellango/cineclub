@@ -201,7 +201,7 @@ class _ClubPeliculaPageState extends State<ClubPeliculaPage> {
       builder: (ctx) => AlertDialog(
         title: const Text('Marcar como vista'),
         content: const Text(
-          'La película pasará a "vista" y se podrá iniciar la siguiente '
+          'La película pasará a "Vista" y se podrá iniciar la siguiente '
           'votación del ciclo. Si era la última, el ciclo se cierra solo.',
         ),
         actions: [

@@ -352,8 +352,8 @@ class _CicloDetallePageState extends State<CicloDetallePage> {
       const SizedBox(height: 8),
       Text(
         _participo
-            ? '${ps.length} apuntados · tú entre ellos'
-            : '${ps.length} apuntados · aún no te has apuntado '
+            ? '${ps.length} apuntados · Tú entre ellos'
+            : '${ps.length} apuntados · Aún no te has apuntado '
                 '(también te apuntas solo al proponer o votar)',
         style: t.bodySmall,
       ),
@@ -374,7 +374,7 @@ class _CicloDetallePageState extends State<CicloDetallePage> {
     final creado = DateTime.tryParse('${c['creado_en'] ?? ''}')?.toLocal();
     final subtitulo = [
       if (org != null) 'Abierto por $org',
-      if (creado != null) 'desde el ${fechaLarga(creado)}',
+      if (creado != null) 'Desde el ${fechaLarga(creado)}',
     ].join(' · ');
 
     final fav = datos.favorita;
@@ -748,7 +748,7 @@ class _CicloDetallePageState extends State<CicloDetallePage> {
                     () => CicloService.votar(rondaId, id, mio + 1),
                   ),
                 ),
-                if (menu != null) menu,
+                ?menu,
               ],
             ),
           );
@@ -1228,7 +1228,7 @@ class _TarjetaResumenState extends State<_TarjetaResumen> {
                           ),
                           const SizedBox(width: 8),
                           Text(
-                            'Contiene spoilers · toca para mostrar',
+                            'Contiene spoilers · Toca para mostrar',
                             style: t.bodySmall,
                           ),
                         ],

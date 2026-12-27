@@ -112,7 +112,7 @@ class AutorPropuesta extends StatelessWidget {
         style: base?.copyWith(
           decoration: TextDecoration.underline,
           decorationStyle: TextDecorationStyle.dotted,
-          decorationColor: base?.color,
+          decorationColor: base.color,
         ),
       ),
     );

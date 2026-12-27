@@ -298,7 +298,7 @@ class _FirmaSheetState extends State<_FirmaSheet> {
                         child: CustomPaint(
                           painter: _PizarraPainter([
                             ..._trazos,
-                            if (_actual != null) _actual!,
+                            ?_actual,
                           ]),
                         ),
                       ),

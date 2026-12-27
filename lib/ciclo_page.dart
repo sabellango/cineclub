@@ -206,6 +206,8 @@ class _CicloPageState extends State<CicloPage> implements Recargable {
     var vistasTotal = 0;
     var suma = 0;
     var notas = 0;
+    // Una sola vez cada película, aunque se haya visto en dos ciclos.
+    final todas = <int, Map<String, dynamic>>{};
     for (final c in cerrados) {
       final d = DatosCiclo.de(
         _films['${c['id']}'] ?? const <Map<String, dynamic>>[],
@@ -214,7 +216,20 @@ class _CicloPageState extends State<CicloPage> implements Recargable {
       vistasTotal += d.vistas.length;
       suma += d.sumaNotas;
       notas += d.numNotas;
+      for (final f in d.vistas) {
+        todas[(f['tmdb_id'] as num).toInt()] = f;
+      }
     }
+
+    // En cuántos ciclos participa cada socio (abiertos y completados).
+    final participaciones = <String, int>{};
+    for (final c in _ciclos) {
+      for (final p in CicloService.participantes(c)) {
+        participaciones.update(p.nombre, (n) => n + 1, ifAbsent: () => 1);
+      }
+    }
+    final activosTop = participaciones.entries.toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
 
     return RefreshIndicator(
       onRefresh: recargar,
@@ -223,6 +238,10 @@ class _CicloPageState extends State<CicloPage> implements Recargable {
         children: [
           if (cerrados.isNotEmpty) ...[
             _EstadisticasClub(
+              clubId: widget.clubId,
+              peliculas: todas.values.toList(),
+              resumen: _resumen,
+              socios: activosTop.take(3).toList(),
               completados: cerrados.length,
               vistas: vistasTotal,
               media: notas == 0 ? null : suma / notas,
@@ -281,11 +300,21 @@ class _CicloPageState extends State<CicloPage> implements Recargable {
 // ---------------------------------------------------------------------------
 
 class _EstadisticasClub extends StatelessWidget {
+  final String clubId;
+  final List<Map<String, dynamic>> peliculas;
+  final ResumenCiclos resumen;
+
+  /// Los que más participan: nombre y número de ciclos.
+  final List<MapEntry<String, int>> socios;
   final int completados;
   final int vistas;
   final double? media;
 
   const _EstadisticasClub({
+    required this.clubId,
+    required this.peliculas,
+    required this.resumen,
+    required this.socios,
     required this.completados,
     required this.vistas,
     required this.media,
@@ -293,35 +322,142 @@ class _EstadisticasClub extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final t = Theme.of(context).textTheme;
-    Widget cifra(String valor, String etiqueta) => Expanded(
-          child: Column(
-            children: [
-              Text(valor, style: Tema.maquina(size: 28, color: context.laton)),
-              const SizedBox(height: 2),
-              Text(etiqueta, style: t.bodySmall, textAlign: TextAlign.center),
-            ],
-          ),
-        );
-    Widget separador() =>
-        Container(width: 1, height: 38, color: context.linea);
+    // Las tres mejor puntuadas; en empate, la que tiene más notas.
+    final puntuadas = <(Map<String, dynamic>, double, int)>[];
+    for (final f in peliculas) {
+      final d = DatosCiclo.de([f], resumen);
+      final m = d.media?.toDouble();
+      if (m != null) puntuadas.add((f, m, d.numNotas));
+    }
+    puntuadas.sort((a, b) {
+      final porNota = b.$2.compareTo(a.$2);
+      return porNota != 0 ? porNota : b.$3.compareTo(a.$3);
+    });
+    final favoritas = puntuadas.take(3).toList();
 
     return Container(
-      padding: const EdgeInsets.symmetric(vertical: 16),
+      padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
       decoration: BoxDecoration(
         color: Theme.of(context).colorScheme.surfaceContainerLow,
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: context.linea),
       ),
-      child: Row(
+      child: Column(
         children: [
-          cifra('$completados', completados == 1 ? 'Ciclo completado' : 'Ciclos completados'),
-          separador(),
-          cifra('$vistas', 'Películas vistas'),
-          separador(),
-          cifra(media == null ? '—' : formatoNota(media!), 'Nota media'),
+          _cifras(context),
+          Divider(height: 18, color: context.linea),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (favoritas.isNotEmpty)
+                Expanded(
+                  child: _bloque(context, 'Favoritas', [
+                    for (final (f, nota, _) in favoritas) _pelicula(context, f, nota),
+                  ]),
+                ),
+              Expanded(
+                child: _bloque(context, 'Más participan', [
+                  for (final s in socios) _socio(context, s.key, s.value),
+                ]),
+              ),
+            ],
+          ),
         ],
       ),
+    );
+  }
+
+  Widget _bloque(BuildContext context, String titulo, List<Widget> elementos) {
+    return Column(
+      children: [
+        Text(
+          titulo,
+          style: Theme.of(context)
+              .textTheme
+              .labelMedium
+              ?.copyWith(color: context.apagado),
+        ),
+        const SizedBox(height: 6),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (final e in elementos)
+              Flexible(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 3),
+                  child: SizedBox(width: 48, child: e),
+                ),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _pelicula(
+    BuildContext context,
+    Map<String, dynamic> f,
+    double nota,
+  ) {
+    return Column(
+      children: [
+        PeliLink(
+          tmdbId: (f['tmdb_id'] as num).toInt(),
+          clubId: clubId,
+          child: Poster(ruta: posterDe(f)),
+        ),
+        const SizedBox(height: 3),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(Icons.star, size: 12, color: context.laton),
+            const SizedBox(width: 2),
+            Text(formatoNota(nota), style: Theme.of(context).textTheme.labelSmall),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _socio(BuildContext context, String nombre, int ciclos) {
+    final t = Theme.of(context).textTheme;
+    return Column(
+      children: [
+        AvatarSocio(nombre, radio: 20),
+        const SizedBox(height: 4),
+        Text(
+          nombre,
+          style: t.labelSmall,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+        Text(
+          ciclos == 1 ? '1 ciclo' : '$ciclos ciclos',
+          style: t.bodySmall,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+      ],
+    );
+  }
+
+  Widget _cifras(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    Widget cifra(String valor, String etiqueta) => Expanded(
+          child: Column(
+            children: [
+              Text(valor, style: Tema.maquina(size: 24, color: context.laton)),
+              Text(etiqueta, style: t.bodySmall, textAlign: TextAlign.center),
+            ],
+          ),
+        );
+    return Row(
+      children: [
+        cifra('$completados', completados == 1 ? 'Ciclo' : 'Ciclos'),
+        cifra('$vistas', vistas == 1 ? 'Película' : 'Películas'),
+        cifra(media == null ? '—' : formatoNota(media!), 'Nota media'),
+      ],
     );
   }
 }
@@ -409,7 +545,7 @@ class _TarjetaActiva extends StatelessWidget {
                     ),
                     if (org != null) ...[
                       const SizedBox(height: 2),
-                      Text('Lo abrió $org', style: t.bodySmall),
+                      Text('Iniciado por $org', style: t.bodySmall),
                     ],
                     const SizedBox(height: 14),
                     if (minis.isEmpty)
@@ -469,11 +605,37 @@ class _TarjetaActiva extends StatelessWidget {
                         _Avatares(nombres: [for (final p in ps) p.nombre]),
                         const SizedBox(width: 10),
                         Expanded(
-                          child: Text(
-                            participo
-                                ? '${ps.length} apuntados · estás dentro'
-                                : '${ps.length} apuntados · apúntate',
-                            style: t.bodySmall,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                ps.length == 1
+                                    ? '1 participante'
+                                    : '${ps.length} participantes',
+                                style: t.bodySmall,
+                              ),
+                              // Solo se marca si participas.
+                              if (participo)
+                                Row(
+                                  children: [
+                                    Icon(
+                                      Icons.check_circle,
+                                      size: 14,
+                                      color: context.laton,
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Flexible(
+                                      child: Text(
+                                        'Participas',
+                                        style: t.labelSmall?.copyWith(
+                                          color: context.laton,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                            ],
                           ),
                         ),
                         if (films.isNotEmpty)

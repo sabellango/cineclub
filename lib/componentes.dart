@@ -90,7 +90,8 @@ class _SinCartel extends StatelessWidget {
 }
 
 // ---------------------------------------------------------------------------
-// Etiqueta de estado: propuesta / oficial / vista
+// Etiqueta de estado: propuesta / vista
+// (la elegida en una votación se sigue mostrando como propuesta)
 // ---------------------------------------------------------------------------
 
 class EtiquetaEstado extends StatelessWidget {
@@ -109,12 +110,6 @@ class EtiquetaEstado extends StatelessWidget {
     final Color tinta;
 
     switch (estado) {
-      case 'oficial':
-        texto = 'Oficial';
-        icono = Icons.local_activity;
-        fondo = c.primary;
-        borde = c.primary;
-        tinta = c.onPrimary;
       case 'vista':
         texto = 'Vista';
         icono = Icons.check;

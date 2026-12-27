@@ -4,6 +4,8 @@ import 'dart:ui' show ImageFilter;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'acerca_page.dart';
+import 'ciclo_detalle_page.dart';
 import 'ciclo_service.dart';
 import 'club_pelicula_page.dart';
 import 'club_service.dart';
@@ -150,6 +152,15 @@ class _InicioPageState extends State<InicioPage> implements Recargable {
     NotificacionesService.contar(_clubId);
   }
 
+  void _mostrarCreditos() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => AcercaPage(clubNombre: widget.club['nombre'] as String),
+      ),
+    );
+  }
+
   void _mostrarInvitacion() {
     final codigo = widget.club['codigo_invitacion'] as String;
     final mensajero = ScaffoldMessenger.of(context);
@@ -243,6 +254,8 @@ class _InicioPageState extends State<InicioPage> implements Recargable {
                   context,
                   MaterialPageRoute(builder: (_) => const ClubsPage()),
                 );
+              } else if (v == 'acerca') {
+                _mostrarCreditos();
               } else if (v == 'salir') {
                 NotificacionesService.detener();
                 supabase.auth.signOut();
@@ -254,6 +267,7 @@ class _InicioPageState extends State<InicioPage> implements Recargable {
                   value: 'clubs',
                   child: Text('Mis clubs / Crear club'),
                 ),
+              const PopupMenuItem(value: 'acerca', child: Text('Acerca de')),
               const PopupMenuItem(value: 'salir', child: Text('Cerrar sesión')),
             ],
           ),
@@ -337,7 +351,7 @@ class _InicioPageState extends State<InicioPage> implements Recargable {
             ],
             if (_porVer.isNotEmpty) ...[
               const SizedBox(height: 28),
-              _tituloSeccion('Por ver', 'Watchlist', 2),
+              _tituloSeccion('Por ver', 'Ciclos', 3),
               const SizedBox(height: 10),
               _tira(_porVer.take(12).toList()),
             ],
@@ -621,14 +635,14 @@ class _InicioPageState extends State<InicioPage> implements Recargable {
         ),
         child: Row(
           children: [
-            celda('${_vistas.length}', 'películas\nvistas'),
+            celda('${_vistas.length}', 'Películas\nvistas'),
             corte(),
             celda(
               nota == null ? '—' : nota.toStringAsFixed(1),
-              'nota media\ndel club',
+              'Nota media\ndel club',
             ),
             corte(),
-            celda('$_socios', _socios == 1 ? 'socio' : 'socios'),
+            celda('$_socios', _socios == 1 ? 'Socio' : 'Socios'),
           ],
         ),
       ),
@@ -658,9 +672,15 @@ class _InicioPageState extends State<InicioPage> implements Recargable {
       contentPadding: const EdgeInsets.symmetric(horizontal: 20),
       leading: CircleAvatar(
         backgroundColor: Theme.of(context).colorScheme.surfaceContainerHigh,
-        child: Text(
-          '${c['numero']}',
-          style: Tema.maquina(size: 16, color: context.laton),
+        // La letra de máquina dibuja los números por encima del centro de
+        // su línea: se bajan un poco para que queden centrados.
+        child: Transform.translate(
+          offset: const Offset(0, 2.4),
+          child: Text(
+            '${c['numero']}',
+            textAlign: TextAlign.center,
+            style: Tema.maquina(size: 16, color: context.laton, height: 1),
+          ),
         ),
       ),
       title: Text(
@@ -670,14 +690,28 @@ class _InicioPageState extends State<InicioPage> implements Recargable {
         overflow: TextOverflow.ellipsis,
       ),
       subtitle: Text(
-        participo ? subtitulo : '$subtitulo · sin apuntarte',
+        participo ? subtitulo : '$subtitulo · Sin apuntarte',
         style: t.bodySmall,
       ),
       trailing: votar
           ? Icon(Icons.how_to_vote, color: context.laton)
           : const Icon(Icons.chevron_right),
-      onTap: () => widget.alIr(3),
+      onTap: () => _abrirCiclo(id),
     );
+  }
+
+  Future<void> _abrirCiclo(String cicloId) async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => CicloDetallePage(
+          clubId: _clubId,
+          cicloId: cicloId,
+          alIr: widget.alIr,
+        ),
+      ),
+    );
+    if (mounted) recargar();
   }
 
   // ------------------------------------------------------------------
@@ -943,7 +977,7 @@ class _InicioPageState extends State<InicioPage> implements Recargable {
                 style: Tema.maquina(size: 30, color: context.laton),
               ),
               const SizedBox(width: 6),
-              Text('pts', style: t.bodySmall),
+              Text('Pts', style: t.bodySmall),
             ],
           ),
         ),

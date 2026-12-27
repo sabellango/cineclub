@@ -8,6 +8,7 @@ import 'club_service.dart';
 import 'componentes.dart';
 import 'tema.dart';
 import 'tmdb_service.dart';
+import 'watchlist_service.dart';
 
 /// Ficha de una película: cartel, sinopsis, dónde verla y proponerla al club.
 class FichaPeliculaPage extends StatefulWidget {
@@ -37,6 +38,9 @@ class _FichaPeliculaPageState extends State<FichaPeliculaPage> {
   /// Estado de la película en el club (null = todavía no está).
   String? _estado;
 
+  /// Si está en mi watchlist (null = todavía no se sabe).
+  bool? _guardada;
+
   @override
   void initState() {
     super.initState();
@@ -49,6 +53,31 @@ class _FichaPeliculaPageState extends State<FichaPeliculaPage> {
       if (mounted) setState(() => _estado = e);
     } catch (_) {
       // Si falla, simplemente se ofrece el botón de proponer.
+    }
+    try {
+      final g = await WatchlistService.contiene(widget.tmdbId);
+      if (mounted) setState(() => _guardada = g);
+    } catch (_) {
+      // Si falla, no se muestra el botón de la watchlist.
+    }
+  }
+
+  Future<void> _alternarWatchlist(PeliculaDetalle p) async {
+    final estaba = _guardada!;
+    setState(() => _guardada = null);
+    try {
+      if (estaba) {
+        await WatchlistService.quitar(widget.tmdbId);
+      } else {
+        await WatchlistService.guardar(widget.tmdbId, p);
+      }
+      if (mounted) setState(() => _guardada = !estaba);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _guardada = estaba);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('No se ha podido actualizar tu watchlist')),
+      );
     }
   }
 
@@ -215,13 +244,42 @@ class _FichaPeliculaPageState extends State<FichaPeliculaPage> {
                       const SizedBox(width: 12),
                       Expanded(
                         child: Text(
-                          'Ya está en la watchlist del club.',
+                          _estado == 'vista'
+                              ? 'El club ya la ha visto.'
+                              : 'Ya está propuesta en el club.',
                           style: t.bodyMedium,
                         ),
                       ),
                     ],
                   ),
                 ),
+
+              // --- Mi watchlist ---
+              if (_guardada != null && widget.cambio == null) ...[
+                const SizedBox(height: 12),
+                // Mismo ancho, alto, forma y letra que "Proponer al club"
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      textStyle: Theme.of(
+                        context,
+                      ).filledButtonTheme.style?.textStyle?.resolve({}),
+                    ),
+                    onPressed: () => _alternarWatchlist(p),
+                    icon: Icon(
+                      _guardada! ? Icons.bookmark : Icons.bookmark_border,
+                    ),
+                    label: Text(
+                      _guardada!
+                          ? 'Quitar de mi watchlist'
+                          : 'Guardar en mi watchlist',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ),
+              ],
 
               // --- Sinopsis ---
               const SizedBox(height: 28),
@@ -273,9 +331,7 @@ class _FichaPeliculaPageState extends State<FichaPeliculaPage> {
               ),
               const SizedBox(height: 24),
               Text(
-                'Datos de disponibilidad: JustWatch.\n'
-                'Esta aplicación usa la API de TMDB pero no está avalada ni '
-                'certificada por TMDB.',
+                'Datos de disponibilidad: JustWatch.',
                 style: t.bodySmall,
               ),
             ],

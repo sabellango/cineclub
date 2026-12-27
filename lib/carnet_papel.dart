@@ -230,7 +230,7 @@ class _CarnetVintage extends StatelessWidget {
           top: 0,
           height: 24,
           child: Center(
-            child: borde('de la federación de cine-clubs entre amigos'),
+            child: borde('De la federación de cine-clubs entre amigos'),
           ),
         ),
         Positioned(
@@ -241,7 +241,7 @@ class _CarnetVintage extends StatelessWidget {
           child: RotatedBox(
             quarterTurns: 2,
             child: Center(
-              child: borde('de la federación de cine-clubs entre amigos'),
+              child: borde('De la federación de cine-clubs entre amigos'),
             ),
           ),
         ),
@@ -252,7 +252,7 @@ class _CarnetVintage extends StatelessWidget {
           width: 24,
           child: RotatedBox(
             quarterTurns: 3,
-            child: Center(child: borde('cine-club "$clubNombre", miembro')),
+            child: Center(child: borde('Cine-club "$clubNombre", miembro')),
           ),
         ),
         Positioned(
@@ -262,7 +262,7 @@ class _CarnetVintage extends StatelessWidget {
           width: 24,
           child: RotatedBox(
             quarterTurns: 1,
-            child: Center(child: borde('cine-club "$clubNombre", miembro')),
+            child: Center(child: borde('Cine-club "$clubNombre", miembro')),
           ),
         ),
 
@@ -739,7 +739,7 @@ class _FilaPuntos extends StatelessWidget {
           children: [
             Text('$saldo', style: Tema.maquina(size: 34, color: Paleta.sello)),
             const SizedBox(width: 8),
-            Text('puntos', style: Tema.maquina(size: 15, color: tinta)),
+            Text('Puntos', style: Tema.maquina(size: 15, color: tinta)),
             const Spacer(),
             if (alTocar != null) ...[
               Flexible(
@@ -878,7 +878,7 @@ class _CartillaSellosState extends State<_CartillaSellos> {
                       ).copyWith(letterSpacing: 1.2),
                     ),
                     Text(
-                      'Nº ${_pagina + 1}${completa ? ' · completa' : ''}',
+                      'Nº ${_pagina + 1}${completa ? ' · Completa' : ''}',
                       style: Tema.maquina(size: 12, color: tinta),
                     ),
                   ],
@@ -916,8 +916,8 @@ class _CartillaSellosState extends State<_CartillaSellos> {
           const SizedBox(height: 10),
           Text(
             widget.esMio
-                ? '$llenos de $_porCartilla películas · cada 5, una casilla especial ★'
-                : '$llenos de $_porCartilla películas · cada 5, una casilla especial ★',
+                ? '$llenos de $_porCartilla películas · Cada 5, una casilla especial ★'
+                : '$llenos de $_porCartilla películas · Cada 5, una casilla especial ★',
             textAlign: TextAlign.center,
             style: Tema.maquina(size: 11, color: tinta.withValues(alpha: 0.8)),
           ),
